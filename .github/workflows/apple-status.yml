@@ -1,0 +1,41 @@
+name: Check Location4Race in App Store Connect
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    environment: appstore
+    steps:
+      - name: Download App Store Connect tools
+        uses: actions/checkout@v7
+        with:
+          repository: Apple-Actions/download-provisioning-profiles
+          path: apple-actions
+
+      - name: Check latest Location4Race builds
+        env:
+          ASC_ISSUER_ID: ${{ vars.APPSTORE_ISSUER_ID }}
+          ASC_KEY_ID: ${{ vars.APPSTORE_API_KEY_ID }}
+          PRIVATE_KEY: ${{ secrets.APPSTORE_API_PRIVATE_KEY }}
+        run: |
+          set -euo pipefail
+          ASC_PRIVATE_KEY_PATH="$RUNNER_TEMP/AuthKey_${ASC_KEY_ID}.p8"
+          printf '%s' "$PRIVATE_KEY" > "$ASC_PRIVATE_KEY_PATH"
+          chmod 600 "$ASC_PRIVATE_KEY_PATH"
+          source apple-actions/scripts/lib/asc.sh
+          asc_require_cmds curl jq python3 openssl
+          asc_load_credentials
+          asc_api_get '/v1/apps?filter[bundleId]=com.track4race.location4race&limit=1'
+          APP_ID="$(printf '%s' "$ASC_API_BODY" | jq -r '.data[0].id // empty')"
+          test -n "$APP_ID" || { echo 'Location4Race is not registered in App Store Connect.'; exit 1; }
+          asc_api_get "/v1/builds?filter[app]=${APP_ID}&sort=-uploadedDate&limit=5"
+          COUNT="$(printf '%s' "$ASC_API_BODY" | jq '.data | length')"
+          echo "Location4Race builds found: $COUNT"
+          printf '%s' "$ASC_API_BODY" | jq -r '.data[] | "Build \(.attributes.version): \(.attributes.processingState), uploaded \(.attributes.uploadedDate)"'
+          test "$COUNT" -gt 0
