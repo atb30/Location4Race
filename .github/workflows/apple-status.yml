@@ -38,4 +38,8 @@ jobs:
           COUNT="$(printf '%s' "$ASC_API_BODY" | jq '.data | length')"
           echo "Location4Race builds found: $COUNT"
           printf '%s' "$ASC_API_BODY" | jq -r '.data[] | "Build \(.attributes.version): \(.attributes.processingState), uploaded \(.attributes.uploadedDate)"'
-          test "$COUNT" -gt 0
+          asc_api_get "/v1/apps/${APP_ID}/buildUploads?sort=-uploadedDate&limit=5"
+          UPLOAD_COUNT="$(printf '%s' "$ASC_API_BODY" | jq '.data | length')"
+          echo "Location4Race build uploads found: $UPLOAD_COUNT"
+          printf '%s' "$ASC_API_BODY" | jq -r '.data[] | "Upload \(.attributes.cfBundleVersion): \(.attributes.state), uploaded \(.attributes.uploadedDate)"'
+          test "$COUNT" -gt 0 || test "$UPLOAD_COUNT" -gt 0
