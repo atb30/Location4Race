@@ -50,3 +50,5 @@ Para publicar, configura el entorno protegido `appstore` con estas variables y s
 Nunca añadas esos datos al repositorio.
 
 Antes de ejecutar el workflow debe existir en Apple Developer el identificador `com.track4race.location4race` y un perfil App Store llamado exactamente `AppStore com.track4race.location4race`.
+
+El workflow `Configure Location4Race in Apple` crea o reutiliza ambos recursos. La ficha de la aplicación en App Store Connect debe crearse una sola vez con el nombre `Location4Race`, el identificador `com.track4race.location4race` y el SKU `location4race-ios`.
