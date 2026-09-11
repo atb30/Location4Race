@@ -1,0 +1,6 @@
+.DS_Store
+.build/
+build/
+DerivedData/
+Location4Race.xcodeproj/
+Config/Local.xcconfig

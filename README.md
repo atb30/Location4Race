@@ -1,0 +1,52 @@
+# Location4Race
+
+Cliente iPhone sencillo para enviar ubicación a Traccar y mostrarla en Track4Race.
+
+## Flujo de activación
+
+1. Al abrir la app se muestra un identificador `L4R-…` propio del iPhone.
+2. Desde Track4Race, el administrador registra el identificador, lo autoriza y lo asocia a un corredor y a un equipo. Track4Race lo da de alta en Traccar automáticamente.
+4. El corredor inicia el seguimiento desde la app. Las posiciones llegan primero a Traccar y Track4Race las usa para el mapa y los listados.
+
+La app no contiene contraseñas administrativas de Traccar ni de Track4Race.
+
+## Identificador persistente
+
+El identificador se guarda en el Llavero del iPhone y normalmente se conserva al eliminar y reinstalar la aplicación. Apple puede eliminarlo después de un borrado completo del teléfono, restauraciones concretas o cambios de seguridad; en ese caso se genera otro ID y el administrador debe autorizarlo de nuevo.
+
+## Seguimiento en segundo plano
+
+Con el permiso de ubicación configurado como «Siempre», el seguimiento continúa con la pantalla bloqueada y mientras la app está en segundo plano. Como en cualquier app de ubicación de iOS, si el usuario fuerza el cierre deslizando la app fuera del selector, Apple impide que siga enviando posiciones hasta que se abra de nuevo.
+
+## Servidor de producción
+
+La app informa a `https://tracking.track4race.com/`, el punto HTTPS público de Track4Race para Traccar. El servidor rechaza identificadores no autorizados; no uses el puerto `8082`, que es solo el panel web de Traccar.
+
+El detalle de integración y autorización está en [docs/BACKEND-CONTRACT.md](docs/BACKEND-CONTRACT.md).
+
+## Compilación y TestFlight
+
+En Mac:
+
+```sh
+brew install xcodegen
+xcodegen generate
+swift test
+```
+
+GitHub Actions ejecuta validación en cada cambio. El workflow de TestFlight se ejecuta manualmente o al publicar un tag `location4race-v*`.
+
+Para publicar, configura el entorno protegido `appstore` con estas variables y secretos:
+
+| Tipo | Nombre |
+| --- | --- |
+| Variable | `APPLE_TEAM_ID` |
+| Variable | `APPSTORE_ISSUER_ID` |
+| Variable | `APPSTORE_API_KEY_ID` |
+| Secreto | `APPSTORE_API_PRIVATE_KEY` |
+| Secreto | `APPSTORE_CERTIFICATES_FILE_BASE64` |
+| Secreto | `APPSTORE_CERTIFICATES_PASSWORD` |
+
+Nunca añadas esos datos al repositorio.
+
+Antes de ejecutar el workflow debe existir en Apple Developer el identificador `com.track4race.location4race` y un perfil App Store llamado exactamente `AppStore com.track4race.location4race`.

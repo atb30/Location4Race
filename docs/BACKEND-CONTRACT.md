@@ -1,0 +1,55 @@
+# Contrato Location4Race · Track4Race · Traccar
+
+## Identidad
+
+`Location4Race` crea un ID aleatorio de 128 bits y lo muestra como `L4R-` seguido de 32 caracteres hexadecimales en mayúsculas.
+
+El servidor acepta exclusivamente el patrón:
+
+```text
+^L4R-[0-9A-F]{32}$
+```
+
+No se usa el IMEI físico: iOS y Android no ofrecen un IMEI legible de forma fiable a una aplicación normal. El valor se almacena en el Llavero de iOS y normalmente sobrevive a reinstalaciones.
+
+## Alta administrativa
+
+1. Un administrador copia el ID que muestra el corredor.
+2. En Track4Race crea un dispositivo de tipo `location4race` con ese ID y estado `pendiente`.
+3. Al autorizarlo, Track4Race crea o enlaza en Traccar un dispositivo cuyo `uniqueId` es exactamente el ID `L4R-…`.
+4. El administrador asigna el dispositivo autorizado a un corredor y a un equipo.
+5. Sólo los dispositivos `autorizado` y con corredor activo se incluyen en el mapa y listados de Track4Race.
+
+Desautorizar o desactivar un dispositivo lo oculta en Track4Race. Para bloquear el envío también se elimina o desactiva el dispositivo en Traccar.
+
+## Traccar
+
+La app utiliza el protocolo HTTP OsmAnd. Traccar documenta `id`, `lat`, `lon`, `timestamp`, `altitude` y `accuracy` como parámetros válidos; el ID se compara con el `uniqueId` registrado. El puerto habitual de ese protocolo es 5055, mientras que 8082 sirve el panel de administración.
+
+La configuración de Traccar debe incluir o conservar este comportamiento:
+
+```xml
+<entry key='database.registerUnknown'>false</entry>
+```
+
+Con ello, un ID no dado de alta no crea un dispositivo automáticamente ni genera posiciones visibles. Los intentos con IDs desconocidos quedan registrados como advertencias de Traccar.
+
+## Estado aplicado en el VPS de Traccar
+
+El 11 de septiembre de 2026 se verificó en el VPS de Traccar que el servicio está activo en `/opt/traccar`, con OsmAnd en 5055 y el panel en 8082. Se añadió de forma explícita `database.registerUnknown=false` a `/opt/traccar/conf/traccar.xml`, se creó una copia previa de ese archivo en el mismo directorio y se reinició el servicio correctamente. Una petición de prueba con un ID `L4R-…` inexistente recibe HTTP 400 en el puerto 5055.
+
+Para iOS y TestFlight no se debe exponer el HTTP plano de 5055 a Internet. El VPS debe publicar un nombre HTTPS específico, por ejemplo `https://tracking.track4race.com/`, y reenviar internamente las peticiones al puerto local 5055 de Traccar, preservando los parámetros de consulta.
+
+## Datos que consume Track4Race
+
+La sincronización con Traccar debe unir:
+
+```text
+Traccar.device.uniqueId
+        =
+Track4Race.device.location4raceId
+        =
+Location4Race ID mostrado al corredor
+```
+
+La aplicación móvil no crea corredores, equipos ni dispositivos por sí misma y no guarda credenciales administrativas.

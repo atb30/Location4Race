@@ -1,0 +1,2 @@
+// Optional local override. Do not store passwords, certificates, or API keys here.
+TRACCAR_OSMAND_ENDPOINT = https:/$()/tracking.example.test/
