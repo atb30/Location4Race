@@ -44,6 +44,8 @@ jobs:
           api-private-key: ${{ secrets.APPSTORE_API_PRIVATE_KEY }}
       - name: Configure export team
         run: /usr/libexec/PlistBuddy -c "Set :teamID ${{ vars.APPLE_TEAM_ID }}" Config/ExportOptions.plist
+      - name: Set unique build number
+        run: /usr/libexec/PlistBuddy -c "Set :CFBundleVersion ${{ github.run_number }}" App/Info.plist
       - name: Archive
         env:
           DEVELOPMENT_TEAM: ${{ vars.APPLE_TEAM_ID }}

@@ -43,6 +43,8 @@ targets:
       path: App/Info.plist
       properties:
         CFBundleDisplayName: Location4Race
+        CFBundleShortVersionString: $(MARKETING_VERSION)
+        CFBundleVersion: $(CURRENT_PROJECT_VERSION)
         ITSAppUsesNonExemptEncryption: false
         TraccarOsmAndEndpoint: $(TRACCAR_OSMAND_ENDPOINT)
         UILaunchScreen: {}
