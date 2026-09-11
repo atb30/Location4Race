@@ -4,3 +4,4 @@ build/
 DerivedData/
 Location4Race.xcodeproj/
 Config/Local.xcconfig
+.github-cli/
