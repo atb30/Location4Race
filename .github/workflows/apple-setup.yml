@@ -1,0 +1,70 @@
+name: Configure Location4Race in Apple
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  configure:
+    runs-on: macos-15
+    timeout-minutes: 15
+    environment: appstore
+    steps:
+      - name: Download Apple setup tools
+        uses: actions/checkout@v7
+        with:
+          repository: Apple-Actions/download-provisioning-profiles
+          path: apple-actions
+
+      - name: Prepare App Store Connect key
+        env:
+          PRIVATE_KEY: ${{ secrets.APPSTORE_API_PRIVATE_KEY }}
+          KEY_ID: ${{ vars.APPSTORE_API_KEY_ID }}
+        run: |
+          set -euo pipefail
+          KEY_PATH="$RUNNER_TEMP/AuthKey_${KEY_ID}.p8"
+          printf '%s' "$PRIVATE_KEY" > "$KEY_PATH"
+          chmod 600 "$KEY_PATH"
+          echo "KEY_PATH=$KEY_PATH" >> "$GITHUB_ENV"
+
+      - name: Register bundle identifier
+        run: |
+          apple-actions/scripts/ensure-bundle-id.sh \
+            --bundle-id com.track4race.location4race \
+            --name Location4Race \
+            --issuer-id '${{ vars.APPSTORE_ISSUER_ID }}' \
+            --api-key-id '${{ vars.APPSTORE_API_KEY_ID }}' \
+            --api-private-key-path "$KEY_PATH"
+
+      - name: Create App Store provisioning profile
+        run: |
+          apple-actions/scripts/create-provisioning-profile.sh \
+            --bundle-id com.track4race.location4race \
+            --profile-type IOS_APP_STORE \
+            --name 'AppStore com.track4race.location4race' \
+            --issuer-id '${{ vars.APPSTORE_ISSUER_ID }}' \
+            --api-key-id '${{ vars.APPSTORE_API_KEY_ID }}' \
+            --api-private-key-path "$KEY_PATH"
+
+      - name: Create App Store Connect application
+        env:
+          ASC_ISSUER_ID: ${{ vars.APPSTORE_ISSUER_ID }}
+          ASC_KEY_ID: ${{ vars.APPSTORE_API_KEY_ID }}
+        run: |
+          set -euo pipefail
+          source apple-actions/scripts/lib/asc.sh
+          ASC_PRIVATE_KEY_PATH="$KEY_PATH"
+          asc_require_cmds curl jq python3 openssl
+          asc_load_credentials
+          ENCODED_ID="$(python3 -c 'import urllib.parse; print(urllib.parse.quote("com.track4race.location4race"))')"
+          asc_api_get "/v1/apps?filter[bundleId]=${ENCODED_ID}&limit=200"
+          APP_ID="$(printf '%s' "$ASC_API_BODY" | jq -r '.data[0].id // empty')"
+          if [[ -n "$APP_ID" ]]; then
+            echo "Using existing Location4Race application ($APP_ID)."
+            exit 0
+          fi
+          BODY="$(jq -n '{data:{type:"apps",attributes:{bundleId:"com.track4race.location4race",name:"Location4Race",primaryLocale:"es-ES",sku:"location4race-ios"}}}')"
+          asc_api_post "/v1/apps" "$BODY"
+          echo "Created Location4Race application ($(asc_json_get '.data.id'))."
