@@ -1,6 +1,7 @@
 @preconcurrency import CoreLocation
 import Combine
 import Foundation
+import Location4RaceCore
 
 @MainActor
 final class TrackingModel: NSObject, ObservableObject, CLLocationManagerDelegate {
@@ -13,8 +14,9 @@ final class TrackingModel: NSObject, ObservableObject, CLLocationManagerDelegate
     private let locationManager = CLLocationManager()
     private let endpoint: URL?
     private var lastAttempt: Date = .distantPast
+    private var lastObservedLocation: CLLocation?
+    private var lastMovementAt: Date = .distantPast
     private var sending = false
-    private let minimumReportInterval: TimeInterval = 15
     private let trackingPreferenceKey = "location4race.tracking-enabled"
 
     private var wantsTracking: Bool {
@@ -26,8 +28,8 @@ final class TrackingModel: NSObject, ObservableObject, CLLocationManagerDelegate
         endpoint = (Bundle.main.object(forInfoDictionaryKey: "TraccarOsmAndEndpoint") as? String).flatMap(URL.init(string:))
         super.init()
         locationManager.delegate = self
-        locationManager.desiredAccuracy = kCLLocationAccuracyBest
-        locationManager.distanceFilter = 5
+        locationManager.desiredAccuracy = kCLLocationAccuracyBestForNavigation
+        locationManager.distanceFilter = 1
         locationManager.activityType = .fitness
         locationManager.pausesLocationUpdatesAutomatically = false
         locationManager.showsBackgroundLocationIndicator = true
@@ -107,9 +109,22 @@ final class TrackingModel: NSObject, ObservableObject, CLLocationManagerDelegate
 
     func locationManager(_ manager: CLLocationManager, didUpdateLocations locations: [CLLocation]) {
         guard isTracking, !sending, let location = locations.last, location.horizontalAccuracy >= 0 else { return }
-        guard Date().timeIntervalSince(lastAttempt) >= minimumReportInterval else { return }
         guard Date().timeIntervalSince(location.timestamp) < 30 else { return }
         guard let endpoint else { return }
+
+        let displacement = lastObservedLocation?.distance(from: location) ?? 0
+        let speed = max(location.speed, 0)
+        let reliableDisplacement = location.horizontalAccuracy <= 25 && displacement >= 5
+        if speed >= 0.5 || reliableDisplacement {
+            lastMovementAt = Date()
+        }
+        let reportInterval = MotionReportingPolicy.interval(
+            speedMetersPerSecond: speed,
+            displacementMeters: reliableDisplacement ? displacement : 0,
+            secondsSinceMovement: Date().timeIntervalSince(lastMovementAt)
+        )
+        lastObservedLocation = location
+        guard Date().timeIntervalSince(lastAttempt) >= reportInterval else { return }
 
         lastAttempt = Date()
         sending = true
@@ -120,7 +135,7 @@ final class TrackingModel: NSObject, ObservableObject, CLLocationManagerDelegate
             do {
                 try await TraccarOsmAndClient(endpoint: endpoint).send(location: location, deviceID: id)
                 lastReport = Date()
-                message = "Posición enviada a Track4Race"
+                message = "Posición enviada · próxima en unos \(Int(reportInterval)) s"
             } catch {
                 message = "No se pudo enviar la posición: \(error.localizedDescription)"
             }

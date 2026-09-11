@@ -8,4 +8,25 @@ final class DeviceIdentifierTests: XCTestCase {
         XCTAssertTrue(DeviceIdentifier.isValid(id))
         XCTAssertFalse(DeviceIdentifier.isValid("L4R-short"))
     }
+
+    func testCyclingReportsEveryThreeSeconds() {
+        XCTAssertEqual(
+            MotionReportingPolicy.interval(speedMetersPerSecond: 4, displacementMeters: 12, secondsSinceMovement: 0),
+            3
+        )
+    }
+
+    func testSlowMovementReportsEveryFiveSeconds() {
+        XCTAssertEqual(
+            MotionReportingPolicy.interval(speedMetersPerSecond: 0.8, displacementMeters: 3, secondsSinceMovement: 0),
+            5
+        )
+    }
+
+    func testStationaryReportsEveryThirtySeconds() {
+        XCTAssertEqual(
+            MotionReportingPolicy.interval(speedMetersPerSecond: 0, displacementMeters: 0, secondsSinceMovement: 60),
+            30
+        )
+    }
 }

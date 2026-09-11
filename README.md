@@ -18,6 +18,8 @@ El identificador se guarda en el Llavero del iPhone y normalmente se conserva al
 
 Con el permiso de ubicación configurado como «Siempre», el seguimiento continúa con la pantalla bloqueada y mientras la app está en segundo plano. Como en cualquier app de ubicación de iOS, si el usuario fuerza el cierre deslizando la app fuera del selector, Apple impide que siga enviando posiciones hasta que se abra de nuevo.
 
+La frecuencia se adapta al movimiento: unos 3 segundos a velocidad de bicicleta, 5 segundos durante movimiento lento o al iniciar la marcha y 30 segundos cuando el teléfono permanece parado. iOS puede ajustar ligeramente esos tiempos según la disponibilidad del GPS, la cobertura y el ahorro de energía.
+
 ## Servidor de producción
 
 La app informa a `https://tracking.track4race.com/`, el punto HTTPS público de Track4Race para Traccar. El servidor rechaza identificadores no autorizados; no uses el puerto `8082`, que es solo el panel web de Traccar.
