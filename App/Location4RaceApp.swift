@@ -69,6 +69,7 @@ struct ContentView: View {
                 VStack(spacing: 6) {
                     Text("Entrega este identificador al administrador. Solo podrá aparecer en Track4Race cuando se autorice y se asocie a un corredor.")
                     Text("El seguimiento continúa en segundo plano y con la pantalla bloqueada. Si fuerzas el cierre de la app, ábrela de nuevo para reanudarlo.")
+                    Link("Política de privacidad", destination: URL(string: "https://track4race.com/privacy.html")!)
                 }
                 .font(.footnote)
                 .foregroundStyle(.secondary)
