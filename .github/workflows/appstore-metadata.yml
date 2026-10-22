@@ -36,6 +36,7 @@ jobs:
           VERSION_ID='9179ab80-cab2-4854-8701-074aefd3796e'
           VERSION_LOCALIZATION_ID='023aaa4a-bfea-4929-98a3-209f039f3701'
           APP_INFO_ID='065d88b5-4315-418a-b728-01b1829090b2'
+          AGE_RATING_ID='fb77bb6c-5f7e-4107-b55b-48cc8a17ff44'
 
           DESCRIPTION='Comparte tu posición durante carreras y actividades ciclistas organizadas con Track4Race. La app genera un identificador único que el administrador autoriza y asocia a tu corredor. Cuando inicias el seguimiento, Location4Race envía tu ubicación al sistema para mostrarla en el mapa y el listado del evento, incluso con la pantalla bloqueada. Tú decides cuándo iniciar y detener el seguimiento.'
           KEYWORDS='ciclismo,carrera,GPS,ubicación,seguimiento,Track4Race,equipo,ciclista,mapa'
@@ -56,6 +57,20 @@ jobs:
           VERSION_BODY='{"data":{"type":"appStoreVersions","id":"9179ab80-cab2-4854-8701-074aefd3796e","attributes":{"copyright":"2026 Track4Race","releaseType":"AFTER_APPROVAL"}}}'
           asc_api PATCH "/v1/appStoreVersions/${VERSION_ID}" "$VERSION_BODY"
           echo 'Configured copyright and automatic release after approval.'
+
+          PRIMARY_CATEGORY_BODY='{"data":{"type":"appCategories","id":"SPORTS"}}'
+          SECONDARY_CATEGORY_BODY='{"data":{"type":"appCategories","id":"NAVIGATION"}}'
+          asc_api PATCH "/v1/appInfos/${APP_INFO_ID}/relationships/primaryCategory" "$PRIMARY_CATEGORY_BODY"
+          asc_api PATCH "/v1/appInfos/${APP_INFO_ID}/relationships/secondaryCategory" "$SECONDARY_CATEGORY_BODY"
+          echo 'Configured Sports and Navigation categories.'
+
+          AGE_RATING_BODY="$(jq -n --arg id "$AGE_RATING_ID" '{data:{type:"ageRatingDeclarations",id:$id,attributes:{advertising:false,alcoholTobaccoOrDrugUseOrReferences:"NONE",contests:"NONE",gambling:false,gamblingSimulated:"NONE",gunsOrOtherWeapons:"NONE",healthOrWellnessTopics:false,lootBox:false,medicalOrTreatmentInformation:"NONE",messagingAndChat:false,parentalControls:false,profanityOrCrudeHumor:"NONE",ageAssurance:false,sexualContentGraphicAndNudity:"NONE",sexualContentOrNudity:"NONE",socialMedia:false,socialMediaAgeRestricted:false,horrorOrFearThemes:"NONE",matureOrSuggestiveThemes:"NONE",unrestrictedWebAccess:false,userGeneratedContent:false,violenceCartoonOrFantasy:"NONE",violenceRealisticProlongedGraphicOrSadistic:"NONE",violenceRealistic:"NONE",ageRatingOverrideV2:"NONE",koreaAgeRatingOverride:"NONE"}}}')"
+          asc_api PATCH "/v1/ageRatingDeclarations/${AGE_RATING_ID}" "$AGE_RATING_BODY"
+          echo 'Configured the age rating questionnaire for an app without restricted content.'
+
+          CONTENT_RIGHTS_BODY='{"data":{"type":"apps","id":"6811029394","attributes":{"contentRightsDeclaration":"DOES_NOT_USE_THIRD_PARTY_CONTENT"}}}'
+          asc_api PATCH "/v1/apps/${APP_ID}" "$CONTENT_RIGHTS_BODY"
+          echo 'Configured third-party content rights declaration.'
 
           asc_api_get "/v1/apps/${APP_ID}/preReleaseVersions?limit=200"
           PRE_RELEASE_ID="$(printf '%s' "$ASC_API_BODY" | jq -r '.data[] | select(.attributes.platform == "IOS" and .attributes.version == "1.0") | .id' | head -1)"
