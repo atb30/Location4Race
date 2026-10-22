@@ -1,0 +1,51 @@
+name: Create Location4Race App Store screenshot
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  screenshot:
+    runs-on: macos-26
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+      - name: Select Xcode
+        uses: maxim-lobanov/setup-xcode@v1
+        with:
+          xcode-version: '~26.4.0'
+      - name: Install XcodeGen
+        run: brew install xcodegen
+      - name: Generate Xcode project
+        run: xcodegen generate
+      - name: Build and capture iPhone screenshot
+        run: |
+          set -euo pipefail
+          DEVICE_ID="$(xcrun simctl list devices available -j | jq -r '[.devices[][] | select(.name | test("iPhone (17|16) Pro Max"))][0].udid // empty')"
+          if test -z "$DEVICE_ID"; then
+            DEVICE_ID="$(xcrun simctl list devices available -j | jq -r '[.devices[][] | select(.name | startswith("iPhone"))][0].udid // empty')"
+          fi
+          test -n "$DEVICE_ID" || { echo 'No available iPhone simulator found.'; exit 1; }
+
+          xcrun simctl boot "$DEVICE_ID"
+          open -a Simulator --args -CurrentDeviceUDID "$DEVICE_ID"
+          xcrun simctl bootstatus "$DEVICE_ID" -b
+          xcodebuild -project Location4Race.xcodeproj -scheme Location4Race -configuration Debug \
+            -destination "platform=iOS Simulator,id=$DEVICE_ID" -derivedDataPath build/DerivedData build
+          APP_PATH="$(find build/DerivedData/Build/Products/Debug-iphonesimulator -maxdepth 1 -name 'Location4Race.app' -print -quit)"
+          test -n "$APP_PATH"
+          xcrun simctl install "$DEVICE_ID" "$APP_PATH"
+          xcrun simctl status_bar "$DEVICE_ID" override --time 09:41 --batteryState charged --batteryLevel 100 --wifiBars 3 --cellularBars 4
+          xcrun simctl launch "$DEVICE_ID" com.track4race.location4race.development
+          sleep 3
+          mkdir -p build/screenshots
+          xcrun simctl io "$DEVICE_ID" screenshot build/screenshots/location4race-iphone.png
+          sips -g pixelWidth -g pixelHeight build/screenshots/location4race-iphone.png
+      - name: Upload screenshot
+        uses: actions/upload-artifact@v7
+        with:
+          name: location4race-app-store-screenshot
+          path: build/screenshots/location4race-iphone.png
+          if-no-files-found: error
