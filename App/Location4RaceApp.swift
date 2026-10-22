@@ -36,6 +36,8 @@ struct ContentView: View {
                     Text("IDENTIFICADOR DEL DISPOSITIVO").font(.caption.weight(.semibold)).foregroundStyle(.secondary)
                     Text(tracking.deviceID.isEmpty ? "—" : tracking.deviceID)
                         .font(.system(.body, design: .monospaced).weight(.semibold))
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.6)
                         .textSelection(.enabled)
                     Button {
                         UIPasteboard.general.string = tracking.deviceID
