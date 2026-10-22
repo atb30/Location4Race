@@ -51,7 +51,7 @@ jobs:
             asc_api_get "/v1/appStoreVersions/${VERSION_ID}/appStoreVersionLocalizations?limit=50"
             LOCALIZATION_COUNT="$(printf '%s' "$ASC_API_BODY" | jq '.data | length')"
             echo "Version localizations: $LOCALIZATION_COUNT"
-            printf '%s' "$ASC_API_BODY" | jq -r '.data[] | "Locale \(.attributes.locale): description=\((.attributes.description // "") | length), keywords=\((.attributes.keywords // "") | length), supportUrl=\(.attributes.supportUrl // "MISSING")"'
+            printf '%s' "$ASC_API_BODY" | jq -r '.data[] | "Locale \(.attributes.locale): description=\((.attributes.description // "") | length), keywords=\((.attributes.keywords // "") | length), supportUrl=\(.attributes.supportUrl // "MISSING") [id=\(.id)]"'
 
             while IFS= read -r LOCALIZATION_ID; do
               asc_api_get "/v1/appStoreVersionLocalizations/${LOCALIZATION_ID}/appScreenshotSets?limit=50"
@@ -76,7 +76,7 @@ jobs:
           echo "App info records: $INFO_COUNT"
           while IFS= read -r INFO_ID; do
             asc_api_get "/v1/appInfos/${INFO_ID}/appInfoLocalizations?limit=50"
-            printf '%s' "$ASC_API_BODY" | jq -r '.data[] | "App info \(.attributes.locale): name=\(.attributes.name // "MISSING"), subtitle=\(.attributes.subtitle // "MISSING"), privacyPolicyUrl=\(.attributes.privacyPolicyUrl // "MISSING")"'
+            printf '%s' "$ASC_API_BODY" | jq -r '.data[] | "App info \(.attributes.locale): name=\(.attributes.name // "MISSING"), subtitle=\(.attributes.subtitle // "MISSING"), privacyPolicyUrl=\(.attributes.privacyPolicyUrl // "MISSING") [id=\(.id)]"'
           done < <(printf '%s' "$ASC_API_BODY" | jq -r '.data[].id')
 
           asc_api_get "/v1/apps/${APP_ID}/reviewSubmissions?filter[platform]=IOS&limit=20"
