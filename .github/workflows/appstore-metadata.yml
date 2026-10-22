@@ -58,12 +58,6 @@ jobs:
           asc_api PATCH "/v1/appStoreVersions/${VERSION_ID}" "$VERSION_BODY"
           echo 'Configured copyright and automatic release after approval.'
 
-          PRIMARY_CATEGORY_BODY='{"data":{"type":"appCategories","id":"SPORTS"}}'
-          SECONDARY_CATEGORY_BODY='{"data":{"type":"appCategories","id":"NAVIGATION"}}'
-          asc_api PATCH "/v1/appInfos/${APP_INFO_ID}/relationships/primaryCategory" "$PRIMARY_CATEGORY_BODY"
-          asc_api PATCH "/v1/appInfos/${APP_INFO_ID}/relationships/secondaryCategory" "$SECONDARY_CATEGORY_BODY"
-          echo 'Configured Sports and Navigation categories.'
-
           AGE_RATING_BODY="$(jq -n --arg id "$AGE_RATING_ID" '{data:{type:"ageRatingDeclarations",id:$id,attributes:{advertising:false,alcoholTobaccoOrDrugUseOrReferences:"NONE",contests:"NONE",gambling:false,gamblingSimulated:"NONE",gunsOrOtherWeapons:"NONE",healthOrWellnessTopics:false,lootBox:false,medicalOrTreatmentInformation:"NONE",messagingAndChat:false,parentalControls:false,profanityOrCrudeHumor:"NONE",ageAssurance:false,sexualContentGraphicAndNudity:"NONE",sexualContentOrNudity:"NONE",socialMedia:false,socialMediaAgeRestricted:false,horrorOrFearThemes:"NONE",matureOrSuggestiveThemes:"NONE",unrestrictedWebAccess:false,userGeneratedContent:false,violenceCartoonOrFantasy:"NONE",violenceRealisticProlongedGraphicOrSadistic:"NONE",violenceRealistic:"NONE",ageRatingOverrideV2:"NONE",koreaAgeRatingOverride:"NONE"}}}')"
           asc_api PATCH "/v1/ageRatingDeclarations/${AGE_RATING_ID}" "$AGE_RATING_BODY"
           echo 'Configured the age rating questionnaire for an app without restricted content.'
