@@ -40,7 +40,7 @@ jobs:
           asc_api_get "/v1/builds?filter[app]=${APP_ID}&sort=-uploadedDate&limit=5"
           printf '%s' "$ASC_API_BODY" | jq -r '.data[] | "Build \(.attributes.version): \(.attributes.processingState), expired=\(.attributes.expired)"'
 
-          asc_api_get "/v1/appStoreVersions?filter[app]=${APP_ID}&filter[platform]=IOS&limit=10"
+          asc_api_get "/v1/apps/${APP_ID}/appStoreVersions?filter[platform]=IOS&limit=10"
           VERSION_COUNT="$(printf '%s' "$ASC_API_BODY" | jq '.data | length')"
           echo "iOS App Store versions: $VERSION_COUNT"
           printf '%s' "$ASC_API_BODY" | jq -r '.data[] | "Version \(.attributes.versionString): \(.attributes.appStoreState) [id=\(.id)]"'
@@ -79,7 +79,7 @@ jobs:
             printf '%s' "$ASC_API_BODY" | jq -r '.data[] | "App info \(.attributes.locale): name=\(.attributes.name // "MISSING"), subtitle=\(.attributes.subtitle // "MISSING"), privacyPolicyUrl=\(.attributes.privacyPolicyUrl // "MISSING")"'
           done < <(printf '%s' "$ASC_API_BODY" | jq -r '.data[].id')
 
-          asc_api_get "/v1/reviewSubmissions?filter[app]=${APP_ID}&filter[platform]=IOS&limit=20"
+          asc_api_get "/v1/apps/${APP_ID}/reviewSubmissions?filter[platform]=IOS&limit=20"
           REVIEW_COUNT="$(printf '%s' "$ASC_API_BODY" | jq '.data | length')"
           echo "Review submissions: $REVIEW_COUNT"
           printf '%s' "$ASC_API_BODY" | jq -r '.data[] | "Review submission: \(.attributes.state) [submitted=\(.attributes.submittedDate // "not yet")]"'
