@@ -1,0 +1,69 @@
+name: Configure Location4Race App Store metadata
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  configure:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    environment: appstore
+    steps:
+      - name: Download App Store Connect tools
+        uses: actions/checkout@v7
+        with:
+          repository: Apple-Actions/download-provisioning-profiles
+          path: apple-actions
+
+      - name: Configure App Store version 1.0
+        env:
+          ASC_ISSUER_ID: ${{ vars.APPSTORE_ISSUER_ID }}
+          ASC_KEY_ID: ${{ vars.APPSTORE_API_KEY_ID }}
+          PRIVATE_KEY: ${{ secrets.APPSTORE_API_PRIVATE_KEY }}
+        run: |
+          set -euo pipefail
+          ASC_PRIVATE_KEY_PATH="$RUNNER_TEMP/AuthKey_${ASC_KEY_ID}.p8"
+          printf '%s' "$PRIVATE_KEY" > "$ASC_PRIVATE_KEY_PATH"
+          chmod 600 "$ASC_PRIVATE_KEY_PATH"
+          source apple-actions/scripts/lib/asc.sh
+          asc_require_cmds curl jq python3 openssl
+          asc_load_credentials
+
+          APP_ID='6811029394'
+          VERSION_ID='9179ab80-cab2-4854-8701-074aefd3796e'
+          VERSION_LOCALIZATION_ID='023aaa4a-bfea-4929-98a3-209f039f3701'
+          APP_INFO_ID='065d88b5-4315-418a-b728-01b1829090b2'
+
+          DESCRIPTION='Comparte tu posición durante carreras y actividades ciclistas organizadas con Track4Race. La app genera un identificador único que el administrador autoriza y asocia a tu corredor. Cuando inicias el seguimiento, Location4Race envía tu ubicación al sistema para mostrarla en el mapa y el listado del evento, incluso con la pantalla bloqueada. Tú decides cuándo iniciar y detener el seguimiento.'
+          KEYWORDS='ciclismo,carrera,GPS,ubicación,seguimiento,Track4Race,equipo,ciclista,mapa'
+          PROMOTIONAL_TEXT='Comparte tu posición en directo durante carreras ciclistas gestionadas con Track4Race.'
+
+          VERSION_BODY="$(jq -n \
+            --arg description "$DESCRIPTION" \
+            --arg keywords "$KEYWORDS" \
+            --arg promotionalText "$PROMOTIONAL_TEXT" \
+            '{data:{type:"appStoreVersionLocalizations",id:"023aaa4a-bfea-4929-98a3-209f039f3701",attributes:{description:$description,keywords:$keywords,promotionalText:$promotionalText,supportUrl:"https://track4race.com/support.html",marketingUrl:"https://track4race.com"}}}')"
+          asc_api PATCH "/v1/appStoreVersionLocalizations/${VERSION_LOCALIZATION_ID}" "$VERSION_BODY"
+          echo 'Configured Spanish App Store description, keywords and support URL.'
+
+          INFO_BODY='{"data":{"type":"appInfoLocalizations","id":"065d88b5-4315-418a-b728-01b1829090b2","attributes":{"subtitle":"GPS para carreras ciclistas","privacyPolicyUrl":"https://track4race.com/privacy.html"}}}'
+          asc_api PATCH "/v1/appInfoLocalizations/${APP_INFO_ID}" "$INFO_BODY"
+          echo 'Configured subtitle and privacy policy URL.'
+
+          VERSION_BODY='{"data":{"type":"appStoreVersions","id":"9179ab80-cab2-4854-8701-074aefd3796e","attributes":{"copyright":"2026 Track4Race","releaseType":"AFTER_APPROVAL"}}}'
+          asc_api PATCH "/v1/appStoreVersions/${VERSION_ID}" "$VERSION_BODY"
+          echo 'Configured copyright and automatic release after approval.'
+
+          asc_api_get "/v1/apps/${APP_ID}/preReleaseVersions?filter[platform]=IOS&filter[version]=1.0&limit=10"
+          PRE_RELEASE_ID="$(printf '%s' "$ASC_API_BODY" | jq -r '.data[0].id // empty')"
+          test -n "$PRE_RELEASE_ID" || { echo 'No processed 1.0 prerelease version found yet.'; exit 1; }
+          asc_api_get "/v1/preReleaseVersions/${PRE_RELEASE_ID}/builds?sort=-uploadedDate&limit=1"
+          BUILD_ID="$(printf '%s' "$ASC_API_BODY" | jq -r '.data[0].id // empty')"
+          BUILD_NUMBER="$(printf '%s' "$ASC_API_BODY" | jq -r '.data[0].attributes.version // empty')"
+          test -n "$BUILD_ID" || { echo 'No processed 1.0 build found yet.'; exit 1; }
+          BUILD_BODY="$(jq -n --arg id "$BUILD_ID" '{data:{type:"builds",id:$id}}')"
+          asc_api PATCH "/v1/appStoreVersions/${VERSION_ID}/relationships/build" "$BUILD_BODY"
+          echo "Selected processed Location4Race build $BUILD_NUMBER."
