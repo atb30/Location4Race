@@ -1,0 +1,85 @@
+name: Inspect Location4Race App Store release
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  inspect:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    environment: appstore
+    steps:
+      - name: Download App Store Connect tools
+        uses: actions/checkout@v7
+        with:
+          repository: Apple-Actions/download-provisioning-profiles
+          path: apple-actions
+
+      - name: Inspect App Store metadata
+        env:
+          ASC_ISSUER_ID: ${{ vars.APPSTORE_ISSUER_ID }}
+          ASC_KEY_ID: ${{ vars.APPSTORE_API_KEY_ID }}
+          PRIVATE_KEY: ${{ secrets.APPSTORE_API_PRIVATE_KEY }}
+        run: |
+          set -euo pipefail
+          ASC_PRIVATE_KEY_PATH="$RUNNER_TEMP/AuthKey_${ASC_KEY_ID}.p8"
+          printf '%s' "$PRIVATE_KEY" > "$ASC_PRIVATE_KEY_PATH"
+          chmod 600 "$ASC_PRIVATE_KEY_PATH"
+          source apple-actions/scripts/lib/asc.sh
+          asc_require_cmds curl jq python3 openssl
+          asc_load_credentials
+
+          asc_api_get '/v1/apps?filter[bundleId]=com.track4race.location4race&limit=1'
+          APP_ID="$(printf '%s' "$ASC_API_BODY" | jq -r '.data[0].id // empty')"
+          test -n "$APP_ID" || { echo 'Location4Race is not registered in App Store Connect.'; exit 1; }
+          echo "App: $(printf '%s' "$ASC_API_BODY" | jq -r '.data[0].attributes.name') ($APP_ID)"
+
+          asc_api_get "/v1/builds?filter[app]=${APP_ID}&sort=-uploadedDate&limit=5"
+          printf '%s' "$ASC_API_BODY" | jq -r '.data[] | "Build \(.attributes.version): \(.attributes.processingState), expired=\(.attributes.expired)"'
+
+          asc_api_get "/v1/appStoreVersions?filter[app]=${APP_ID}&filter[platform]=IOS&limit=10"
+          VERSION_COUNT="$(printf '%s' "$ASC_API_BODY" | jq '.data | length')"
+          echo "iOS App Store versions: $VERSION_COUNT"
+          printf '%s' "$ASC_API_BODY" | jq -r '.data[] | "Version \(.attributes.versionString): \(.attributes.appStoreState) [id=\(.id)]"'
+
+          if test "$VERSION_COUNT" -gt 0; then
+            VERSION_ID="$(printf '%s' "$ASC_API_BODY" | jq -r '.data[0].id')"
+
+            asc_api_get "/v1/appStoreVersions/${VERSION_ID}/appStoreVersionLocalizations?limit=50"
+            LOCALIZATION_COUNT="$(printf '%s' "$ASC_API_BODY" | jq '.data | length')"
+            echo "Version localizations: $LOCALIZATION_COUNT"
+            printf '%s' "$ASC_API_BODY" | jq -r '.data[] | "Locale \(.attributes.locale): description=\((.attributes.description // "") | length), keywords=\((.attributes.keywords // "") | length), supportUrl=\(.attributes.supportUrl // "MISSING")"'
+
+            while IFS= read -r LOCALIZATION_ID; do
+              asc_api_get "/v1/appStoreVersionLocalizations/${LOCALIZATION_ID}/appScreenshotSets?limit=50"
+              SET_COUNT="$(printf '%s' "$ASC_API_BODY" | jq '.data | length')"
+              echo "Screenshot sets for localization $LOCALIZATION_ID: $SET_COUNT"
+              while IFS= read -r SET_ID; do
+                asc_api_get "/v1/appScreenshotSets/${SET_ID}/appScreenshots?limit=50"
+                SCREENSHOT_COUNT="$(printf '%s' "$ASC_API_BODY" | jq '.data | length')"
+                echo "Screenshots in set $SET_ID: $SCREENSHOT_COUNT"
+              done < <(printf '%s' "$ASC_API_BODY" | jq -r '.data[].id')
+            done < <(printf '%s' "$ASC_API_BODY" | jq -r '.data[].id')
+
+            asc_api_get "/v1/appStoreVersions/${VERSION_ID}/build"
+            printf '%s' "$ASC_API_BODY" | jq -r 'if .data then "Selected build: \(.data.attributes.version) [id=\(.data.id)]" else "Selected build: MISSING" end'
+
+            asc_api_get "/v1/appStoreVersions/${VERSION_ID}/appStoreReviewDetail"
+            printf '%s' "$ASC_API_BODY" | jq -r 'if .data then "Review contact: \(.data.attributes.contactFirstName // "") \(.data.attributes.contactLastName // ""), email=\(.data.attributes.contactEmail // "MISSING"), phone=\(.data.attributes.contactPhone // "MISSING"), notes=\((.data.attributes.notes // "") | length) chars" else "Review detail: MISSING" end'
+          fi
+
+          asc_api_get "/v1/apps/${APP_ID}/appInfos?limit=10"
+          INFO_COUNT="$(printf '%s' "$ASC_API_BODY" | jq '.data | length')"
+          echo "App info records: $INFO_COUNT"
+          while IFS= read -r INFO_ID; do
+            asc_api_get "/v1/appInfos/${INFO_ID}/appInfoLocalizations?limit=50"
+            printf '%s' "$ASC_API_BODY" | jq -r '.data[] | "App info \(.attributes.locale): name=\(.attributes.name // "MISSING"), subtitle=\(.attributes.subtitle // "MISSING"), privacyPolicyUrl=\(.attributes.privacyPolicyUrl // "MISSING")"'
+          done < <(printf '%s' "$ASC_API_BODY" | jq -r '.data[].id')
+
+          asc_api_get "/v1/reviewSubmissions?filter[app]=${APP_ID}&filter[platform]=IOS&limit=20"
+          REVIEW_COUNT="$(printf '%s' "$ASC_API_BODY" | jq '.data | length')"
+          echo "Review submissions: $REVIEW_COUNT"
+          printf '%s' "$ASC_API_BODY" | jq -r '.data[] | "Review submission: \(.attributes.state) [submitted=\(.attributes.submittedDate // "not yet")]"'
