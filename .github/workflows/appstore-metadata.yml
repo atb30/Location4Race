@@ -60,9 +60,9 @@ jobs:
           asc_api_get "/v1/apps/${APP_ID}/preReleaseVersions?limit=200"
           PRE_RELEASE_ID="$(printf '%s' "$ASC_API_BODY" | jq -r '.data[] | select(.attributes.platform == "IOS" and .attributes.version == "1.0") | .id' | head -1)"
           test -n "$PRE_RELEASE_ID" || { echo 'No processed 1.0 prerelease version found yet.'; exit 1; }
-          asc_api_get "/v1/preReleaseVersions/${PRE_RELEASE_ID}/builds?sort=-uploadedDate&limit=1"
-          BUILD_ID="$(printf '%s' "$ASC_API_BODY" | jq -r '.data[0].id // empty')"
-          BUILD_NUMBER="$(printf '%s' "$ASC_API_BODY" | jq -r '.data[0].attributes.version // empty')"
+          asc_api_get "/v1/preReleaseVersions/${PRE_RELEASE_ID}/builds?limit=200"
+          BUILD_ID="$(printf '%s' "$ASC_API_BODY" | jq -r '.data | max_by(.attributes.version | tonumber) | .id // empty')"
+          BUILD_NUMBER="$(printf '%s' "$ASC_API_BODY" | jq -r '.data | max_by(.attributes.version | tonumber) | .attributes.version // empty')"
           test -n "$BUILD_ID" || { echo 'No processed 1.0 build found yet.'; exit 1; }
           BUILD_BODY="$(jq -n --arg id "$BUILD_ID" '{data:{type:"builds",id:$id}}')"
           asc_api PATCH "/v1/appStoreVersions/${VERSION_ID}/relationships/build" "$BUILD_BODY"
