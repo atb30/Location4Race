@@ -57,8 +57,8 @@ jobs:
           asc_api PATCH "/v1/appStoreVersions/${VERSION_ID}" "$VERSION_BODY"
           echo 'Configured copyright and automatic release after approval.'
 
-          asc_api_get "/v1/apps/${APP_ID}/preReleaseVersions?filter[platform]=IOS&filter[version]=1.0&limit=10"
-          PRE_RELEASE_ID="$(printf '%s' "$ASC_API_BODY" | jq -r '.data[0].id // empty')"
+          asc_api_get "/v1/apps/${APP_ID}/preReleaseVersions?limit=200"
+          PRE_RELEASE_ID="$(printf '%s' "$ASC_API_BODY" | jq -r '.data[] | select(.attributes.platform == "IOS" and .attributes.version == "1.0") | .id' | head -1)"
           test -n "$PRE_RELEASE_ID" || { echo 'No processed 1.0 prerelease version found yet.'; exit 1; }
           asc_api_get "/v1/preReleaseVersions/${PRE_RELEASE_ID}/builds?sort=-uploadedDate&limit=1"
           BUILD_ID="$(printf '%s' "$ASC_API_BODY" | jq -r '.data[0].id // empty')"
