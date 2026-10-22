@@ -1,0 +1,102 @@
+name: Upload Location4Race App Store screenshot
+
+on:
+  workflow_dispatch:
+    inputs:
+      screenshot_run_id:
+        description: GitHub Actions run containing the approved App Store screenshot
+        required: true
+        default: '39786779578'
+
+permissions:
+  actions: read
+  contents: read
+
+jobs:
+  upload:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    environment: appstore
+    steps:
+      - name: Download App Store Connect tools
+        uses: actions/checkout@v7
+        with:
+          repository: Apple-Actions/download-provisioning-profiles
+          path: apple-actions
+
+      - name: Download approved screenshot
+        uses: actions/download-artifact@v8
+        with:
+          name: location4race-app-store-screenshot
+          path: screenshot
+          run-id: ${{ inputs.screenshot_run_id }}
+          github-token: ${{ github.token }}
+
+      - name: Upload screenshot to App Store Connect
+        env:
+          ASC_ISSUER_ID: ${{ vars.APPSTORE_ISSUER_ID }}
+          ASC_KEY_ID: ${{ vars.APPSTORE_API_KEY_ID }}
+          PRIVATE_KEY: ${{ secrets.APPSTORE_API_PRIVATE_KEY }}
+        run: |
+          set -euo pipefail
+          ASC_PRIVATE_KEY_PATH="$RUNNER_TEMP/AuthKey_${ASC_KEY_ID}.p8"
+          printf '%s' "$PRIVATE_KEY" > "$ASC_PRIVATE_KEY_PATH"
+          chmod 600 "$ASC_PRIVATE_KEY_PATH"
+          source apple-actions/scripts/lib/asc.sh
+          asc_require_cmds curl jq python3 openssl md5sum dd
+          asc_load_credentials
+
+          LOCALIZATION_ID='023aaa4a-bfea-4929-98a3-209f039f3701'
+          SCREENSHOT_FILE='screenshot/location4race-iphone.png'
+          FILE_NAME='location4race-iphone-69.png'
+          FILE_SIZE="$(stat -c %s "$SCREENSHOT_FILE")"
+
+          asc_api_get "/v1/appStoreVersionLocalizations/${LOCALIZATION_ID}/appScreenshotSets?limit=50"
+          SET_ID="$(printf '%s' "$ASC_API_BODY" | jq -r '.data[] | select(.attributes.screenshotDisplayType == "APP_IPHONE_67") | .id' | head -1)"
+          if test -z "$SET_ID"; then
+            SET_BODY="$(jq -n --arg localizationId "$LOCALIZATION_ID" '{data:{type:"appScreenshotSets",attributes:{screenshotDisplayType:"APP_IPHONE_67"},relationships:{appStoreVersionLocalization:{data:{type:"appStoreVersionLocalizations",id:$localizationId}}}}}')"
+            asc_api_post '/v1/appScreenshotSets' "$SET_BODY"
+            SET_ID="$(printf '%s' "$ASC_API_BODY" | jq -r '.data.id')"
+          fi
+
+          asc_api_get "/v1/appScreenshotSets/${SET_ID}/appScreenshots?limit=50"
+          if test "$(printf '%s' "$ASC_API_BODY" | jq '.data | length')" -gt 0; then
+            echo 'An iPhone 6.9-inch screenshot is already present; no duplicate was uploaded.'
+            exit 0
+          fi
+
+          RESERVATION_BODY="$(jq -n --arg setId "$SET_ID" --arg fileName "$FILE_NAME" --argjson fileSize "$FILE_SIZE" '{data:{type:"appScreenshots",attributes:{fileName:$fileName,fileSize:$fileSize},relationships:{appScreenshotSet:{data:{type:"appScreenshotSets",id:$setId}}}}}')"
+          asc_api_post '/v1/appScreenshots' "$RESERVATION_BODY"
+          SCREENSHOT_ID="$(printf '%s' "$ASC_API_BODY" | jq -r '.data.id')"
+          printf '%s' "$ASC_API_BODY" > "$RUNNER_TEMP/screenshot-reservation.json"
+
+          OPERATION_COUNT="$(jq '.data.attributes.uploadOperations | length' "$RUNNER_TEMP/screenshot-reservation.json")"
+          for ((index=0; index<OPERATION_COUNT; index++)); do
+            METHOD="$(jq -r ".data.attributes.uploadOperations[$index].method" "$RUNNER_TEMP/screenshot-reservation.json")"
+            URL="$(jq -r ".data.attributes.uploadOperations[$index].url" "$RUNNER_TEMP/screenshot-reservation.json")"
+            OFFSET="$(jq -r ".data.attributes.uploadOperations[$index].offset" "$RUNNER_TEMP/screenshot-reservation.json")"
+            LENGTH="$(jq -r ".data.attributes.uploadOperations[$index].length" "$RUNNER_TEMP/screenshot-reservation.json")"
+            HEADER_ARGS=()
+            while IFS= read -r HEADER; do
+              HEADER_ARGS+=( -H "$(printf '%s' "$HEADER" | jq -r '.name'): $(printf '%s' "$HEADER" | jq -r '.value')" )
+            done < <(jq -c ".data.attributes.uploadOperations[$index].requestHeaders[]" "$RUNNER_TEMP/screenshot-reservation.json")
+            dd if="$SCREENSHOT_FILE" bs=1 skip="$OFFSET" count="$LENGTH" status=none | \
+              curl -fsS -X "$METHOD" "$URL" "${HEADER_ARGS[@]}" --data-binary @-
+          done
+
+          CHECKSUM="$(md5sum "$SCREENSHOT_FILE" | awk '{print $1}')"
+          COMMIT_BODY="$(jq -n --arg id "$SCREENSHOT_ID" --arg checksum "$CHECKSUM" '{data:{type:"appScreenshots",id:$id,attributes:{uploaded:true,sourceFileChecksum:$checksum}}}')"
+          asc_api PATCH "/v1/appScreenshots/${SCREENSHOT_ID}" "$COMMIT_BODY"
+
+          for attempt in {1..8}; do
+            asc_api_get "/v1/appScreenshots/${SCREENSHOT_ID}"
+            STATE="$(printf '%s' "$ASC_API_BODY" | jq -r '.data.attributes.assetDeliveryState.state // "UNKNOWN"')"
+            echo "Screenshot processing state: $STATE"
+            if test "$STATE" = 'COMPLETE'; then exit 0; fi
+            if test "$STATE" = 'FAILED'; then
+              printf '%s' "$ASC_API_BODY" | jq '.data.attributes.assetDeliveryState'
+              exit 1
+            fi
+            sleep 5
+          done
+          echo 'Screenshot upload committed; Apple is still processing the asset.'
