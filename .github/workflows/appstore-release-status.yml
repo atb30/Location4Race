@@ -77,7 +77,17 @@ jobs:
           while IFS= read -r INFO_ID; do
             asc_api_get "/v1/appInfos/${INFO_ID}/appInfoLocalizations?limit=50"
             printf '%s' "$ASC_API_BODY" | jq -r '.data[] | "App info \(.attributes.locale): name=\(.attributes.name // "MISSING"), subtitle=\(.attributes.subtitle // "MISSING"), privacyPolicyUrl=\(.attributes.privacyPolicyUrl // "MISSING") [id=\(.id)]"'
+
+            asc_api_get "/v1/appInfos/${INFO_ID}/primaryCategory"
+            printf '%s' "$ASC_API_BODY" | jq -r '"Primary category: \(.data.id // "MISSING")"'
+            asc_api_get "/v1/appInfos/${INFO_ID}/secondaryCategory"
+            printf '%s' "$ASC_API_BODY" | jq -r '"Secondary category: \(.data.id // "MISSING")"'
+            asc_api_get "/v1/appInfos/${INFO_ID}/ageRatingDeclaration"
+            printf '%s' "$ASC_API_BODY" | jq -c 'if .data then {ageRatingDeclarationId:.data.id,attributes:.data.attributes} else {ageRatingDeclaration:"MISSING"} end'
           done < <(printf '%s' "$ASC_API_BODY" | jq -r '.data[].id')
+
+          asc_api_get "/v1/apps/${APP_ID}"
+          printf '%s' "$ASC_API_BODY" | jq -r '"Content rights: \(.data.attributes.contentRightsDeclaration // "MISSING")"'
 
           asc_api_get "/v1/apps/${APP_ID}/reviewSubmissions?filter[platform]=IOS&limit=20"
           REVIEW_COUNT="$(printf '%s' "$ASC_API_BODY" | jq '.data | length')"
