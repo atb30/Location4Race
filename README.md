@@ -12,7 +12,9 @@ La app no contiene contraseñas administrativas de Traccar ni de Track4Race.
 
 ## Identificador persistente
 
-El identificador se guarda en el Llavero del iPhone y normalmente se conserva al eliminar y reinstalar la aplicación. Apple puede eliminarlo después de un borrado completo del teléfono, restauraciones concretas o cambios de seguridad; en ese caso se genera otro ID y el administrador debe autorizarlo de nuevo.
+El identificador se guarda en el Llavero del iPhone y normalmente se conserva al eliminar y reinstalar la aplicación. Las compilaciones de desarrollo y TestFlight usan el mismo identificador de app y, por tanto, el mismo espacio del Llavero cuando están firmadas por el mismo equipo de Apple. En una instalación realmente nueva se usa como base el identificador de proveedor (IDFV) que ofrece iOS; el IMEI no está disponible para aplicaciones de terceros.
+
+Apple puede cambiar el IDFV si se eliminan del teléfono todas las apps del mismo proveedor, y puede eliminar el Llavero después de un borrado completo, determinadas restauraciones o cambios de firma/equipo. En esos casos excepcionales se generará otro ID y el administrador tendrá que autorizarlo de nuevo.
 
 ## Seguimiento en segundo plano
 

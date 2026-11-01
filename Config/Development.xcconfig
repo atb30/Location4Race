@@ -1,2 +1,4 @@
-PRODUCT_BUNDLE_IDENTIFIER = com.track4race.location4race.development
+// Use the production bundle identifier so Debug and TestFlight builds read
+// the same per-app Keychain namespace on the same development team.
+PRODUCT_BUNDLE_IDENTIFIER = com.track4race.location4race
 TRACCAR_OSMAND_ENDPOINT = https:/$()/development.invalid/
