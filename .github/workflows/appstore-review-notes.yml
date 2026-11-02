@@ -1,0 +1,67 @@
+name: Update Location4Race App Review notes
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  update-review-notes:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    environment: appstore
+    steps:
+      - name: Download App Store Connect tools
+        uses: actions/checkout@v7
+        with:
+          repository: Apple-Actions/download-provisioning-profiles
+          path: apple-actions
+
+      - name: Update App Review information
+        env:
+          ASC_ISSUER_ID: ${{ vars.APPSTORE_ISSUER_ID }}
+          ASC_KEY_ID: ${{ vars.APPSTORE_API_KEY_ID }}
+          PRIVATE_KEY: ${{ secrets.APPSTORE_API_PRIVATE_KEY }}
+        run: |
+          set -euo pipefail
+          ASC_PRIVATE_KEY_PATH="$RUNNER_TEMP/AuthKey_${ASC_KEY_ID}.p8"
+          printf '%s' "$PRIVATE_KEY" > "$ASC_PRIVATE_KEY_PATH"
+          chmod 600 "$ASC_PRIVATE_KEY_PATH"
+          source apple-actions/scripts/lib/asc.sh
+          asc_require_cmds curl jq python3 openssl
+          asc_load_credentials
+
+          VERSION_ID='9179ab80-cab2-4854-8701-074aefd3796e'
+
+          read -r -d '' REVIEW_NOTES <<'EOF' || true
+          Location4Race is a location-sharing companion app for participants in cycling events managed with Track4Race. Its target audience is cyclists and event organizers. It solves the problem of showing each authorized rider's live position on the event map and rider list. No account, login, purchase, subscription, or paid content is required in the iPhone app.
+
+          Setup and main user flow:
+          1. Launch the app. It displays a unique device identifier.
+          2. The event organizer authorizes that identifier and associates it with a rider in the Track4Race administration panel.
+          3. Tap “Iniciar seguimiento” (Start tracking) and grant Always Location access.
+          4. While tracking is active, the app sends the rider's precise location for the event map. It continues while the app is in the background or the screen is locked. The rider can stop tracking at any time.
+
+          Build 10 keeps the same device identifier after a normal reinstall. The attached 42-second screen recording was captured on a physical iPhone and shows a clean TestFlight installation of build 10, the persistent identifier, a successful location report, continued tracking while the app is in the background, returning to the app, and stopping tracking.
+
+          External services and platforms:
+          - Apple Core Location provides the device location and background location updates.
+          - The Track4Race backend manages events, organizers, riders, teams, device authorization, and map/list presentation.
+          - A private Traccar server receives and stores the authorized device location reports used by Track4Race.
+          - The app does not use external authentication, payment processors, advertising, user-generated content, or AI services.
+
+          Regional availability: The app's functionality and content are consistent across all regions. Events and rider/device associations are configured by each organizer, but there are no region-specific features or restrictions.
+
+          Regulatory and content statement: Location4Race is a sports event location-sharing utility. It does not operate in a highly regulated industry and does not include protected third-party material. The Track4Race and Traccar services are operated for this app's authorized event workflow.
+
+          Security note: Newly generated identifiers are not shown on the public Track4Race map until an organizer authorizes them. This is expected behavior. The attached video demonstrates the complete authorized flow.
+          EOF
+
+          asc_api_get "/v1/appStoreVersions/${VERSION_ID}/appStoreReviewDetail"
+          REVIEW_DETAIL_ID="$(printf '%s' "$ASC_API_BODY" | jq -r '.data.id // empty')"
+          test -n "$REVIEW_DETAIL_ID" || { echo 'App Store review detail not found.'; exit 1; }
+
+          REVIEW_BODY="$(jq -n --arg id "$REVIEW_DETAIL_ID" --arg notes "$REVIEW_NOTES" '{data:{type:"appStoreReviewDetails",id:$id,attributes:{notes:$notes}}}')"
+          asc_api PATCH "/v1/appStoreReviewDetails/${REVIEW_DETAIL_ID}" "$REVIEW_BODY"
+          echo "Updated App Review notes ($(printf '%s' "$REVIEW_NOTES" | wc -c) bytes)."
