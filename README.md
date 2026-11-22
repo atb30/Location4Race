@@ -20,7 +20,7 @@ Apple puede cambiar el IDFV si se eliminan del teléfono todas las apps del mism
 
 Con el permiso de ubicación configurado como «Siempre», el seguimiento continúa con la pantalla bloqueada y mientras la app está en segundo plano. Como en cualquier app de ubicación de iOS, si el usuario fuerza el cierre deslizando la app fuera del selector, Apple impide que siga enviando posiciones hasta que se abra de nuevo.
 
-La frecuencia se adapta al movimiento: unos 3 segundos a velocidad de bicicleta, 5 segundos durante movimiento lento o al iniciar la marcha y 30 segundos cuando el teléfono permanece parado. iOS puede ajustar ligeramente esos tiempos según la disponibilidad del GPS, la cobertura y el ahorro de energía.
+Mientras el seguimiento está activo, la app intenta enviar una posición cada 10 segundos, tanto en movimiento como en parada. iOS puede ajustar ligeramente ese intervalo según la disponibilidad del GPS, la cobertura y el ahorro de energía.
 
 ## Servidor de producción
 

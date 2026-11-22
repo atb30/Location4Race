@@ -14,8 +14,6 @@ final class TrackingModel: NSObject, ObservableObject, CLLocationManagerDelegate
     private let locationManager = CLLocationManager()
     private let endpoint: URL?
     private var lastAttempt: Date = .distantPast
-    private var lastObservedLocation: CLLocation?
-    private var lastMovementAt: Date = .distantPast
     private var sending = false
     private let trackingPreferenceKey = "location4race.tracking-enabled"
 
@@ -112,18 +110,7 @@ final class TrackingModel: NSObject, ObservableObject, CLLocationManagerDelegate
         guard Date().timeIntervalSince(location.timestamp) < 30 else { return }
         guard let endpoint else { return }
 
-        let displacement = lastObservedLocation?.distance(from: location) ?? 0
-        let speed = max(location.speed, 0)
-        let reliableDisplacement = location.horizontalAccuracy <= 25 && displacement >= 5
-        if speed >= 0.5 || reliableDisplacement {
-            lastMovementAt = Date()
-        }
-        let reportInterval = MotionReportingPolicy.interval(
-            speedMetersPerSecond: speed,
-            displacementMeters: reliableDisplacement ? displacement : 0,
-            secondsSinceMovement: Date().timeIntervalSince(lastMovementAt)
-        )
-        lastObservedLocation = location
+        let reportInterval = MotionReportingPolicy.reportingInterval
         guard Date().timeIntervalSince(lastAttempt) >= reportInterval else { return }
 
         lastAttempt = Date()
