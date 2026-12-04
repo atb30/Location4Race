@@ -43,6 +43,23 @@ struct CyclingSensorsView: View {
             } footer: {
                 Text("Activa el sensor pedaleando o colocándote la banda. Al conectarlo, se enviarán sus lecturas a Traccar junto al GPS durante el seguimiento en marcha. Puedes dejar de compartirlas olvidando el sensor.")
             }
+            DisclosureGroup("Compatibilidad y conexión") {
+                LabeledContent("Favero Assioma DUO o DUO-Shi") {
+                    Text("Usa el canal Bluetooth unificado y conecta un solo sensor para recibir la potencia total.")
+                }
+                LabeledContent("Garmin Rally 110/210") {
+                    Text("Permite las conexiones abiertas desde Garmin Connect.")
+                }
+                LabeledContent("Shimano FC-R9200-P y FC-R8100-P") {
+                    Text("Selecciona el modo Cycling Power en E-TUBE PROJECT Cyclist.")
+                }
+                LabeledContent("Garmin HRM 200 y HRM 600") {
+                    Text("Selecciona el modo de conexión abierto en la banda.")
+                }
+                Text("También puedes buscar potenciómetros Magene P505/P515 y cintas Bluetooth como Polar H10, Garmin HRM-Dual, Wahoo TRACKR o Magene H603. Si el sensor está ocupado, libéralo en el ciclocomputador o en la otra app.")
+                    .font(.footnote)
+                    .foregroundStyle(.secondary)
+            }
         }
         .navigationTitle("Sensores Bluetooth")
         .onDisappear { sensors.stopScan() }
