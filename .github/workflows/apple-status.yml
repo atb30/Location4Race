@@ -37,7 +37,7 @@ jobs:
           asc_api_get "/v1/builds?filter[app]=${APP_ID}&sort=-uploadedDate&limit=5&include=buildBetaDetail,betaGroups"
           COUNT="$(printf '%s' "$ASC_API_BODY" | jq '.data | length')"
           echo "Location4Race builds found: $COUNT"
-          printf '%s' "$ASC_API_BODY" | jq -r '.data[] | "Build \(.attributes.version): \(.attributes.processingState), uploaded \(.attributes.uploadedDate)"'
+          printf '%s' "$ASC_API_BODY" | jq -r '.data[] | "Build \(.attributes.version): \(.attributes.processingState), minimum iOS \(.attributes.minOsVersion // "unknown"), uploaded \(.attributes.uploadedDate)"'
           printf '%s' "$ASC_API_BODY" | jq -r '
             (.included // [] | INDEX(.id)) as $resources
             | .data[] | . as $build

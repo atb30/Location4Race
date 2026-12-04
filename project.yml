@@ -2,7 +2,7 @@ name: Location4Race
 options:
   minimumXcodeGenVersion: 2.42.0
   deploymentTarget:
-    iOS: '17.0'
+    iOS: '15.0'
 configs:
   Debug: debug
   Release: release

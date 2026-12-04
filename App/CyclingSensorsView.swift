@@ -8,9 +8,9 @@ struct CyclingSensorsView: View {
             Section("Lecturas") {
                 TimelineView(.periodic(from: .now, by: 1)) { context in
                     let values = sensors.telemetry(at: context.date)
-                    LabeledContent("Pulso", value: formatted(values.heartRate, unit: "lpm"))
-                    LabeledContent("Cadencia", value: formatted(values.cadence, unit: "rpm"))
-                    LabeledContent("Potencia", value: formatted(values.power, unit: "W"))
+                    measurement("Pulso", value: values.heartRate, unit: "lpm")
+                    measurement("Cadencia", value: values.cadence, unit: "rpm")
+                    measurement("Potencia", value: values.power, unit: "W")
                 }
             }
             Section {
@@ -44,18 +44,10 @@ struct CyclingSensorsView: View {
                 Text("Activa el sensor pedaleando o colocándote la banda. Al conectarlo, se enviarán sus lecturas a Traccar junto al GPS durante el seguimiento en marcha. Puedes dejar de compartirlas olvidando el sensor.")
             }
             DisclosureGroup("Compatibilidad y conexión") {
-                LabeledContent("Favero Assioma DUO o DUO-Shi") {
-                    Text("Usa el canal Bluetooth unificado y conecta un solo sensor para recibir la potencia total.")
-                }
-                LabeledContent("Garmin Rally 110/210") {
-                    Text("Permite las conexiones abiertas desde Garmin Connect.")
-                }
-                LabeledContent("Shimano FC-R9200-P y FC-R8100-P") {
-                    Text("Selecciona el modo Cycling Power en E-TUBE PROJECT Cyclist.")
-                }
-                LabeledContent("Garmin HRM 200 y HRM 600") {
-                    Text("Selecciona el modo de conexión abierto en la banda.")
-                }
+                pairingTip("Favero Assioma DUO o DUO-Shi", "Usa el canal Bluetooth unificado y conecta un solo sensor para recibir la potencia total.")
+                pairingTip("Garmin Rally 110/210", "Permite las conexiones abiertas desde Garmin Connect.")
+                pairingTip("Shimano FC-R9200-P y FC-R8100-P", "Selecciona el modo Cycling Power en E-TUBE PROJECT Cyclist.")
+                pairingTip("Garmin HRM 200 y HRM 600", "Selecciona el modo de conexión abierto en la banda.")
                 Text("También puedes buscar potenciómetros Magene P505/P515 y cintas Bluetooth como Polar H10, Garmin HRM-Dual, Wahoo TRACKR o Magene H603. Si el sensor está ocupado, libéralo en el ciclocomputador o en la otra app.")
                     .font(.footnote)
                     .foregroundStyle(.secondary)
@@ -65,7 +57,19 @@ struct CyclingSensorsView: View {
         .onDisappear { sensors.stopScan() }
     }
 
-    private func formatted(_ value: Int?, unit: String) -> String {
-        value.map { "\($0) \(unit)" } ?? "—"
+    private func measurement(_ title: String, value: Int?, unit: String) -> some View {
+        HStack {
+            Text(title)
+            Spacer()
+            Text(value.map { "\($0) \(unit)" } ?? "—").foregroundStyle(.secondary)
+        }
+        .accessibilityElement(children: .combine)
+    }
+
+    private func pairingTip(_ title: String, _ details: String) -> some View {
+        VStack(alignment: .leading, spacing: 4) {
+            Text(title).font(.subheadline.weight(.semibold))
+            Text(details).font(.footnote).foregroundStyle(.secondary)
+        }
     }
 }

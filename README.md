@@ -2,6 +2,8 @@
 
 Cliente iPhone sencillo para enviar ubicación a Traccar y mostrarla en Track4Race.
 
+Requiere iOS 15.0 o posterior.
+
 ## Flujo de activación
 
 1. Al abrir la app se muestra un identificador `L4R-…` propio del iPhone.

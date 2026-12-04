@@ -16,7 +16,7 @@ struct ContentView: View {
     @EnvironmentObject private var tracking: TrackingModel
 
     var body: some View {
-        NavigationStack {
+        NavigationView {
             ScrollView {
             VStack(spacing: 24) {
                 ZStack {
@@ -88,5 +88,6 @@ struct ContentView: View {
             }
             .navigationBarTitleDisplayMode(.inline)
         }
+        .navigationViewStyle(.stack)
     }
 }

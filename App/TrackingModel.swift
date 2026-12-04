@@ -14,7 +14,7 @@ final class TrackingModel: NSObject, ObservableObject, CLLocationManagerDelegate
 
     private let locationManager = CLLocationManager()
     private let endpoint: URL?
-    private var lastAttempt: ContinuousClock.Instant?
+    private var lastAttempt: TimeInterval?
     private var sendTask: Task<Void, Never>?
     private var isMoving = false
     private let trackingPreferenceKey = "location4race.tracking-enabled"
@@ -121,8 +121,8 @@ final class TrackingModel: NSObject, ObservableObject, CLLocationManagerDelegate
         }
         guard sendTask == nil, let endpoint else { return }
         let reportInterval = MotionReportingPolicy.interval(isMoving: isMoving)
-        let instant = ContinuousClock.now
-        if let lastAttempt, lastAttempt.duration(to: instant) < .seconds(reportInterval) { return }
+        let instant = ProcessInfo.processInfo.systemUptime
+        if let lastAttempt, instant - lastAttempt < reportInterval { return }
 
         lastAttempt = instant
         message = "Enviando posición…"
