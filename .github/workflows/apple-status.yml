@@ -34,10 +34,19 @@ jobs:
           asc_api_get '/v1/apps?filter[bundleId]=com.track4race.location4race&limit=1'
           APP_ID="$(printf '%s' "$ASC_API_BODY" | jq -r '.data[0].id // empty')"
           test -n "$APP_ID" || { echo 'Location4Race is not registered in App Store Connect.'; exit 1; }
-          asc_api_get "/v1/builds?filter[app]=${APP_ID}&sort=-uploadedDate&limit=5"
+          asc_api_get "/v1/builds?filter[app]=${APP_ID}&sort=-uploadedDate&limit=5&include=buildBetaDetail,betaGroups"
           COUNT="$(printf '%s' "$ASC_API_BODY" | jq '.data | length')"
           echo "Location4Race builds found: $COUNT"
           printf '%s' "$ASC_API_BODY" | jq -r '.data[] | "Build \(.attributes.version): \(.attributes.processingState), uploaded \(.attributes.uploadedDate)"'
+          printf '%s' "$ASC_API_BODY" | jq -r '
+            (.included // [] | INDEX(.id)) as $resources
+            | .data[] | . as $build
+            | ($resources[$build.relationships.buildBetaDetail.data.id // ""] // {}) as $detail
+            | [$build.relationships.betaGroups.data[]? | $resources[.id]
+              | select(.attributes.isInternalGroup) | .attributes.name] as $groups
+            | "TestFlight build \(.attributes.version) [\(.id)]: internal=\($detail.attributes.internalBuildState // "unknown"), internal groups=\($groups | join(", "))"'
+          asc_api_get "/v1/apps/${APP_ID}/betaGroups?filter[isInternalGroup]=true&limit=50"
+          printf '%s' "$ASC_API_BODY" | jq -r '.data[] | "Internal group \(.attributes.name) [\(.id)]: all builds=\(.attributes.hasAccessToAllBuilds)"'
           asc_api_get "/v1/apps/${APP_ID}/buildUploads?sort=-uploadedDate&limit=5"
           UPLOAD_COUNT="$(printf '%s' "$ASC_API_BODY" | jq '.data | length')"
           echo "Location4Race build uploads found: $UPLOAD_COUNT"
