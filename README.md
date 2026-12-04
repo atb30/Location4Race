@@ -20,7 +20,9 @@ Apple puede cambiar el IDFV si se eliminan del teléfono todas las apps del mism
 
 Con el permiso de ubicación configurado como «Siempre», el seguimiento continúa con la pantalla bloqueada y mientras la app está en segundo plano. Como en cualquier app de ubicación de iOS, si el usuario fuerza el cierre deslizando la app fuera del selector, Apple impide que siga enviando posiciones hasta que se abra de nuevo.
 
-Mientras el seguimiento está activo, la app intenta enviar una posición cada 10 segundos, tanto en movimiento como en parada. iOS puede ajustar ligeramente ese intervalo según la disponibilidad del GPS, la cobertura y el ahorro de energía.
+Mientras el seguimiento está activo, el objetivo es un envío cada 5 segundos en marcha y cada 10 segundos en parada. Los envíos dependen de que iOS entregue una posición reciente y de que haya conexión con Traccar.
+
+En **Sensores Bluetooth** puedes vincular pulsómetros, potenciómetros y sensores de cadencia Bluetooth LE con los perfiles estándar Heart Rate, Cycling Power y Cycling Speed and Cadence. Durante el seguimiento en marcha se envían las lecturas recientes junto con el GPS. Los sensores que solo emiten ANT+ requieren otro receptor.
 
 ## Servidor de producción
 

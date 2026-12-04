@@ -12,5 +12,11 @@ public enum DeviceIdentifier {
 }
 
 public enum MotionReportingPolicy {
-    public static let reportingInterval: TimeInterval = 10
+    public static func isMoving(speed: Double, wasMoving: Bool) -> Bool {
+        speed >= (wasMoving ? 0.4 : 0.8)
+    }
+
+    public static func interval(isMoving: Bool) -> TimeInterval {
+        isMoving ? 5 : 10
+    }
 }

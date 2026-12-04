@@ -18,7 +18,7 @@ enum TrackingTransportError: LocalizedError {
 struct TraccarOsmAndClient: Sendable {
     let endpoint: URL
 
-    func send(location: CLLocation, deviceID: String) async throws {
+    func send(location: CLLocation, deviceID: String, telemetry: CyclingTelemetry) async throws {
         guard endpoint.scheme?.lowercased() == "https" else { throw TrackingTransportError.invalidEndpoint }
         guard var components = URLComponents(url: endpoint, resolvingAgainstBaseURL: false) else {
             throw TrackingTransportError.invalidEndpoint
@@ -32,10 +32,11 @@ struct TraccarOsmAndClient: Sendable {
             URLQueryItem(name: "altitude", value: String(format: "%.1f", locale: Locale(identifier: "en_US_POSIX"), location.altitude)),
             URLQueryItem(name: "accuracy", value: String(format: "%.1f", locale: Locale(identifier: "en_US_POSIX"), location.horizontalAccuracy)),
         ])
-        components.queryItems = query
+        components.queryItems = query + telemetry.queryItems
         guard let url = components.url else { throw TrackingTransportError.invalidEndpoint }
 
-        let (_, response) = try await URLSession.shared.data(from: url)
+        let request = URLRequest(url: url, timeoutInterval: 5)
+        let (_, response) = try await URLSession.shared.data(for: request)
         guard let http = response as? HTTPURLResponse else { throw TrackingTransportError.rejected(-1) }
         if http.statusCode == 400 || http.statusCode == 404 { throw TrackingTransportError.notAuthorized }
         guard (200..<300).contains(http.statusCode) else { throw TrackingTransportError.rejected(http.statusCode) }

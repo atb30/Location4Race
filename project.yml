@@ -50,7 +50,8 @@ targets:
         UILaunchScreen: {}
         NSLocationWhenInUseUsageDescription: Location4Race utiliza tu ubicación para enviar la posición durante el seguimiento que inicias tú.
         NSLocationAlwaysAndWhenInUseUsageDescription: Location4Race necesita seguir enviando tu posición a Track4Race mientras el seguimiento está activo, incluso con la pantalla bloqueada.
-        UIBackgroundModes: [location]
+        NSBluetoothAlwaysUsageDescription: Location4Race conecta tus sensores de pulso, potencia y cadencia para enviar sus lecturas a Traccar durante el seguimiento en marcha.
+        UIBackgroundModes: [location, bluetooth-central]
         UISupportedInterfaceOrientations: [UIInterfaceOrientationPortrait]
 schemes:
   Location4Race:

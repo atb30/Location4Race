@@ -10,11 +10,13 @@ final class TrackingModel: NSObject, ObservableObject, CLLocationManagerDelegate
     @Published private(set) var lastReport: Date?
     @Published private(set) var isTracking = false
     @Published private(set) var isConfigured = false
+    let sensors = CyclingSensors()
 
     private let locationManager = CLLocationManager()
     private let endpoint: URL?
-    private var lastAttempt: Date = .distantPast
-    private var sending = false
+    private var lastAttempt: ContinuousClock.Instant?
+    private var sendTask: Task<Void, Never>?
+    private var isMoving = false
     private let trackingPreferenceKey = "location4race.tracking-enabled"
 
     private var wantsTracking: Bool {
@@ -27,7 +29,7 @@ final class TrackingModel: NSObject, ObservableObject, CLLocationManagerDelegate
         super.init()
         locationManager.delegate = self
         locationManager.desiredAccuracy = kCLLocationAccuracyBestForNavigation
-        locationManager.distanceFilter = 1
+        locationManager.distanceFilter = kCLDistanceFilterNone
         locationManager.activityType = .fitness
         locationManager.pausesLocationUpdatesAutomatically = false
         locationManager.showsBackgroundLocationIndicator = true
@@ -80,14 +82,19 @@ final class TrackingModel: NSObject, ObservableObject, CLLocationManagerDelegate
         locationManager.allowsBackgroundLocationUpdates = false
         wantsTracking = false
         isTracking = false
+        sendTask?.cancel()
+        sendTask = nil
+        lastAttempt = nil
+        isMoving = false
         message = "Seguimiento detenido"
     }
 
     private func beginUpdates() {
+        guard !isTracking else { return }
+        isTracking = true
         locationManager.allowsBackgroundLocationUpdates = true
         locationManager.startUpdatingLocation()
         locationManager.startMonitoringSignificantLocationChanges()
-        isTracking = true
         message = "Buscando señal GPS…"
     }
 
@@ -106,24 +113,31 @@ final class TrackingModel: NSObject, ObservableObject, CLLocationManagerDelegate
     }
 
     func locationManager(_ manager: CLLocationManager, didUpdateLocations locations: [CLLocation]) {
-        guard isTracking, !sending, let location = locations.last, location.horizontalAccuracy >= 0 else { return }
-        guard Date().timeIntervalSince(location.timestamp) < 30 else { return }
-        guard let endpoint else { return }
+        let now = Date()
+        guard isTracking, let location = locations.last, location.horizontalAccuracy >= 0,
+              (-1...8).contains(now.timeIntervalSince(location.timestamp)) else { return }
+        if location.speed >= 0 {
+            isMoving = MotionReportingPolicy.isMoving(speed: location.speed, wasMoving: isMoving)
+        }
+        guard sendTask == nil, let endpoint else { return }
+        let reportInterval = MotionReportingPolicy.interval(isMoving: isMoving)
+        let instant = ContinuousClock.now
+        if let lastAttempt, lastAttempt.duration(to: instant) < .seconds(reportInterval) { return }
 
-        let reportInterval = MotionReportingPolicy.reportingInterval
-        guard Date().timeIntervalSince(lastAttempt) >= reportInterval else { return }
-
-        lastAttempt = Date()
-        sending = true
+        lastAttempt = instant
         message = "Enviando posición…"
         let id = deviceID
-        Task {
-            defer { sending = false }
+        let telemetry = isMoving ? sensors.telemetry(at: now) : CyclingTelemetry()
+        sendTask = Task {
+            defer { if !Task.isCancelled { sendTask = nil } }
             do {
-                try await TraccarOsmAndClient(endpoint: endpoint).send(location: location, deviceID: id)
+                try Task.checkCancellation()
+                try await TraccarOsmAndClient(endpoint: endpoint).send(location: location, deviceID: id, telemetry: telemetry)
+                guard !Task.isCancelled else { return }
                 lastReport = Date()
                 message = "Posición enviada · próxima en unos \(Int(reportInterval)) s"
             } catch {
+                guard !Task.isCancelled else { return }
                 message = "No se pudo enviar la posición: \(error.localizedDescription)"
             }
         }

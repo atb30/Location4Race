@@ -42,6 +42,8 @@ Para iOS y TestFlight no se debe exponer el HTTP plano de 5055 a Internet. El VP
 
 ## Datos que consume Track4Race
 
+Cuando el iPhone detecta movimiento, Location4Race añade al informe GPS las lecturas Bluetooth disponibles como atributos numéricos de posición en Traccar: `heartRate` (lpm), `cadence` (rpm) y `power` (W). Los campos sin una lectura reciente se omiten. Una integración que muestre estas métricas debe leerlas de `position.attributes`.
+
 La sincronización con Traccar debe unir:
 
 ```text

@@ -17,6 +17,7 @@ struct ContentView: View {
 
     var body: some View {
         NavigationStack {
+            ScrollView {
             VStack(spacing: 24) {
                 ZStack {
                     Image(systemName: "mappin.circle.fill")
@@ -68,6 +69,12 @@ struct ContentView: View {
                 .controlSize(.large)
                 .disabled(!tracking.isConfigured || tracking.deviceID.isEmpty)
 
+                NavigationLink {
+                    CyclingSensorsView(sensors: tracking.sensors)
+                } label: {
+                    Label("Sensores Bluetooth", systemImage: "sensor.tag.radiowaves.forward")
+                }
+
                 VStack(spacing: 6) {
                     Text("Entrega este identificador al administrador. Solo podrá aparecer en Track4Race cuando se autorice y se asocie a un corredor.")
                     Text("El seguimiento continúa en segundo plano y con la pantalla bloqueada. Si fuerzas el cierre de la app, ábrela de nuevo para reanudarlo.")
@@ -76,9 +83,9 @@ struct ContentView: View {
                 .font(.footnote)
                 .foregroundStyle(.secondary)
                 .multilineTextAlignment(.center)
-                Spacer()
             }
             .padding()
+            }
             .navigationBarTitleDisplayMode(.inline)
         }
     }
