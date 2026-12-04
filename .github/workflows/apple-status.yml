@@ -45,8 +45,8 @@ jobs:
             | [$build.relationships.betaGroups.data[]? | $resources[.id]
               | select(.attributes.isInternalGroup) | .attributes.name] as $groups
             | "TestFlight build \(.attributes.version) [\(.id)]: internal=\($detail.attributes.internalBuildState // "unknown"), internal groups=\($groups | join(", "))"'
-          asc_api_get "/v1/apps/${APP_ID}/betaGroups?filter[isInternalGroup]=true&limit=50"
-          printf '%s' "$ASC_API_BODY" | jq -r '.data[] | "Internal group \(.attributes.name) [\(.id)]: all builds=\(.attributes.hasAccessToAllBuilds)"'
+          asc_api_get "/v1/apps/${APP_ID}/betaGroups?limit=50"
+          printf '%s' "$ASC_API_BODY" | jq -r '.data[] | select(.attributes.isInternalGroup) | "Internal group \(.attributes.name) [\(.id)]: all builds=\(.attributes.hasAccessToAllBuilds)"'
           asc_api_get "/v1/apps/${APP_ID}/buildUploads?sort=-uploadedDate&limit=5"
           UPLOAD_COUNT="$(printf '%s' "$ASC_API_BODY" | jq '.data | length')"
           echo "Location4Race build uploads found: $UPLOAD_COUNT"
