@@ -10,7 +10,7 @@ final class DeviceIdentifierTests: XCTestCase {
     }
 
     func testReportingIntervalsAndMovementThresholds() {
-        XCTAssertEqual(MotionReportingPolicy.interval(isMoving: true), 5)
+        XCTAssertEqual(MotionReportingPolicy.interval(isMoving: true), 2)
         XCTAssertEqual(MotionReportingPolicy.interval(isMoving: false), 10)
         XCTAssertTrue(MotionReportingPolicy.isMoving(speed: 1, wasMoving: false))
         XCTAssertTrue(MotionReportingPolicy.isMoving(speed: 0.5, wasMoving: true))
