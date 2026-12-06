@@ -11,6 +11,7 @@ final class TrackingModel: NSObject, ObservableObject, CLLocationManagerDelegate
     @Published private(set) var isTracking = false
     @Published private(set) var isConfigured = false
     let sensors = CyclingSensors()
+    private(set) var remote: RemoteSensorControl!
 
     private let locationManager = CLLocationManager()
     private let endpoint: URL?
@@ -27,6 +28,11 @@ final class TrackingModel: NSObject, ObservableObject, CLLocationManagerDelegate
     override init() {
         endpoint = (Bundle.main.object(forInfoDictionaryKey: "TraccarOsmAndEndpoint") as? String).flatMap(URL.init(string:))
         super.init()
+        remote = RemoteSensorControl(
+            sensors: sensors,
+            deviceID: { [weak self] in self?.deviceID ?? "" },
+            isTracking: { [weak self] in self?.isTracking ?? false }
+        )
         locationManager.delegate = self
         locationManager.desiredAccuracy = kCLLocationAccuracyBestForNavigation
         locationManager.distanceFilter = kCLDistanceFilterNone
@@ -114,6 +120,9 @@ final class TrackingModel: NSObject, ObservableObject, CLLocationManagerDelegate
 
     func locationManager(_ manager: CLLocationManager, didUpdateLocations locations: [CLLocation]) {
         let now = Date()
+        // Con la app en segundo plano, cada posición es la ocasión de recoger
+        // las órdenes de sensores que haya dejado Track4Race.
+        remote.tick()
         guard isTracking, let location = locations.last, location.horizontalAccuracy >= 0,
               (-1...8).contains(now.timeIntervalSince(location.timestamp)) else { return }
         if location.speed >= 0 {

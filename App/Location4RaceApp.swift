@@ -7,7 +7,15 @@ struct Location4RaceApp: App {
 
     var body: some Scene {
         WindowGroup {
-            ContentView().environmentObject(tracking)
+            ContentView()
+                .environmentObject(tracking)
+                // Con la app abierta: comprobar órdenes de sensores de Track4Race.
+                .task {
+                    while !Task.isCancelled {
+                        tracking.remote.tick()
+                        try? await Task.sleep(nanoseconds: 3_000_000_000)
+                    }
+                }
         }
     }
 }
@@ -70,7 +78,7 @@ struct ContentView: View {
                 .disabled(!tracking.isConfigured || tracking.deviceID.isEmpty)
 
                 NavigationLink {
-                    CyclingSensorsView(sensors: tracking.sensors)
+                    CyclingSensorsView(sensors: tracking.sensors, remote: tracking.remote)
                 } label: {
                     Label("Sensores Bluetooth", systemImage: "sensor.tag.radiowaves.forward")
                 }

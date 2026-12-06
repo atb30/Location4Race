@@ -55,3 +55,18 @@ Location4Race ID mostrado al corredor
 ```
 
 La aplicación móvil no crea corredores, equipos ni dispositivos por sí misma y no guarda credenciales administrativas.
+
+## Sensores gestionados desde Track4Race
+
+La app envía cada 12 s (cada 3 s mientras busca o tiene una orden en curso, y también con cada posición en segundo plano) un `POST https://track4race.com/api/l4r/sensors` con JSON:
+
+```json
+{ "device": "L4R-…", "ack": ["id de orden hecha"], "bluetooth": "poweredOn", "scanning": false, "tracking": true,
+  "appVersion": "1.2", "discovered": [{ "id": "UUID", "name": "HRM-Dual", "kinds": ["heart"], "rssi": -62 }],
+  "paired": [{ "id": "UUID", "name": "Assioma", "kinds": ["power", "cadence"], "connected": true }],
+  "telemetry": { "heartRate": 150, "cadence": 90, "power": 240 } }
+```
+
+Track4Race solo acepta IDs dados de alta (404 en otro caso) y responde `{ "commands": [{ "id", "action", "sensorIds" }] }` con las órdenes pendientes del administrador: `scan` (búsqueda de 25 s), `stopScan`, `pair`, `pairBest` (el de mejor señal de cada tipo), `forget` y `forgetAll`. La app confirma cada orden en el siguiente informe con `ack`. Las órdenes no confirmadas caducan a los 15 minutos.
+
+iOS solo deja ejecutarlas con la app abierta o en segundo plano (siguiendo la posición) y con el permiso de Bluetooth aceptado.

@@ -47,7 +47,15 @@ final class CyclingSensors: NSObject, ObservableObject, CBCentralManagerDelegate
         var crank: [Metric: CrankState] = [:]
     }
 
+    struct Discovery: Equatable {
+        var rssi: Int
+        var kinds: Set<String>
+        var seen: Date
+    }
+
     @Published private(set) var names: [UUID: String] = [:]
+    @Published private(set) var discovered: [UUID: Discovery] = [:]
+    @Published private(set) var bluetoothState = "unknown"
     @Published private(set) var connected: Set<UUID> = []
     @Published private(set) var selected: Set<UUID> = []
     @Published private(set) var isScanning = false
@@ -58,6 +66,7 @@ final class CyclingSensors: NSObject, ObservableObject, CBCentralManagerDelegate
     private var peripherals: [UUID: CBPeripheral] = [:]
     private var data: [UUID: SensorData] = [:]
     private var wantsScan = false
+    private var scanStopTask: Task<Void, Never>?
 
     override init() {
         super.init()
@@ -81,8 +90,39 @@ final class CyclingSensors: NSObject, ObservableObject, CBCentralManagerDelegate
     }
 
     func stopScan() {
+        scanStopTask?.cancel()
+        scanStopTask = nil
         wantsScan = false
         updateScan()
+    }
+
+    /// Búsqueda pedida desde Track4Race: se para sola pasados unos segundos.
+    func scan(for seconds: TimeInterval) {
+        startScan()
+        scanStopTask?.cancel()
+        scanStopTask = Task { @MainActor [weak self] in
+            try? await Task.sleep(nanoseconds: UInt64(seconds * 1_000_000_000))
+            guard !Task.isCancelled else { return }
+            self?.stopScan()
+        }
+    }
+
+    /// Vincula el sensor con mejor señal de cada tipo (pulso, potencia, cadencia).
+    func connectBest() {
+        let recent = discovered.filter { Date().timeIntervalSince($0.value.seen) < 120 && !selected.contains($0.key) }
+        var chosen = Set<UUID>()
+        for kind in ["heart", "power", "cadence"] {
+            let covered = selected.contains { discovered[$0]?.kinds.contains(kind) == true }
+            if covered { continue }
+            if let best = recent.filter({ $0.value.kinds.contains(kind) }).max(by: { $0.value.rssi < $1.value.rssi }) {
+                chosen.insert(best.key)
+            }
+        }
+        for id in chosen { connect(id) }
+    }
+
+    func forgetAll() {
+        for id in Array(selected) { forget(id) }
     }
 
     private func updateScan() {
@@ -101,7 +141,17 @@ final class CyclingSensors: NSObject, ObservableObject, CBCentralManagerDelegate
     }
 
     func connect(_ id: UUID) {
-        guard let peripheral = peripherals[id], let central, central.state == .poweredOn else { return }
+        guard let central, central.state == .poweredOn else {
+            // Bluetooth aún no listo: se guarda y se conecta al encenderse.
+            selected.insert(id)
+            saveSelection()
+            activate()
+            return
+        }
+        if peripherals[id] == nil, let known = central.retrievePeripherals(withIdentifiers: [id]).first {
+            peripherals[id] = known
+        }
+        guard let peripheral = peripherals[id] else { return }
         selected.insert(id)
         saveSelection()
         connect(peripheral, using: central)
@@ -130,6 +180,14 @@ final class CyclingSensors: NSObject, ObservableObject, CBCentralManagerDelegate
     }
 
     func centralManagerDidUpdateState(_ central: CBCentralManager) {
+        switch central.state {
+        case .poweredOn: bluetoothState = "poweredOn"
+        case .poweredOff: bluetoothState = "poweredOff"
+        case .unauthorized: bluetoothState = "unauthorized"
+        case .unsupported: bluetoothState = "unsupported"
+        case .resetting: bluetoothState = "resetting"
+        default: bluetoothState = "unknown"
+        }
         guard central.state == .poweredOn else {
             connected.removeAll()
             data.removeAll()
@@ -152,6 +210,18 @@ final class CyclingSensors: NSObject, ObservableObject, CBCentralManagerDelegate
     func centralManager(_ central: CBCentralManager, didDiscover peripheral: CBPeripheral,
                         advertisementData: [String: Any], rssi RSSI: NSNumber) {
         register(peripheral, name: advertisementData[CBAdvertisementDataLocalNameKey] as? String, using: central)
+        let services = (advertisementData[CBAdvertisementDataServiceUUIDsKey] as? [CBUUID]) ?? []
+        var kinds = discovered[peripheral.identifier]?.kinds ?? []
+        for service in services {
+            switch service.uuidString {
+            case Metric.heart.rawValue: kinds.insert("heart")
+            case Metric.power.rawValue: kinds.insert("power")
+            case Metric.cadence.rawValue: kinds.insert("cadence")
+            default: break
+            }
+        }
+        let rssi = RSSI.intValue == 127 ? (discovered[peripheral.identifier]?.rssi ?? -100) : RSSI.intValue
+        discovered[peripheral.identifier] = Discovery(rssi: rssi, kinds: kinds, seen: Date())
     }
 
     private func register(_ peripheral: CBPeripheral, name: String?, using central: CBCentralManager) {
@@ -246,5 +316,35 @@ final class CyclingSensors: NSObject, ObservableObject, CBCentralManagerDelegate
                 ?? latest(data.values.compactMap { $0.cadence[.power] }),
             power: latest(data.values.compactMap(\.power))
         )
+    }
+
+    /// Estado para el panel de Track4Race (sin datos personales).
+    func remoteReport(at now: Date) -> [String: Any] {
+        func entry(_ id: UUID) -> [String: Any] {
+            var item: [String: Any] = [
+                "id": id.uuidString,
+                "name": names[id] ?? "Sensor Bluetooth",
+                "kinds": Array(discovered[id]?.kinds ?? []).sorted(),
+                "connected": connected.contains(id),
+            ]
+            if let rssi = discovered[id]?.rssi { item["rssi"] = rssi }
+            return item
+        }
+        let recent = discovered
+            .filter { now.timeIntervalSince($0.value.seen) < 120 && !selected.contains($0.key) }
+            .sorted { $0.value.rssi > $1.value.rssi }
+            .map(\.key)
+        let values = telemetry(at: now)
+        var readings: [String: Int] = [:]
+        if let v = values.heartRate { readings["heartRate"] = v }
+        if let v = values.cadence { readings["cadence"] = v }
+        if let v = values.power { readings["power"] = v }
+        return [
+            "bluetooth": bluetoothState,
+            "scanning": isScanning,
+            "discovered": recent.prefix(30).map(entry),
+            "paired": selected.sorted { $0.uuidString < $1.uuidString }.map(entry),
+            "telemetry": readings,
+        ]
     }
 }

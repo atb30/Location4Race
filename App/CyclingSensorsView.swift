@@ -2,9 +2,16 @@ import SwiftUI
 
 struct CyclingSensorsView: View {
     @ObservedObject var sensors: CyclingSensors
+    @ObservedObject var remote: RemoteSensorControl
 
     var body: some View {
         List {
+            if let notice = remote.notice {
+                Section {
+                    Label(notice, systemImage: "antenna.radiowaves.left.and.right")
+                        .font(.callout)
+                }
+            }
             Section("Lecturas") {
                 TimelineView(.periodic(from: .now, by: 1)) { context in
                     let values = sensors.telemetry(at: context.date)
@@ -41,7 +48,7 @@ struct CyclingSensorsView: View {
             } header: {
                 Text("Sensores")
             } footer: {
-                Text("Activa el sensor pedaleando o colocándote la banda. Al conectarlo, se enviarán sus lecturas a Traccar junto al GPS durante el seguimiento en marcha. Puedes dejar de compartirlas olvidando el sensor.")
+                Text("Activa el sensor pedaleando o colocándote la banda. Al conectarlo, se enviarán sus lecturas a Traccar junto al GPS durante el seguimiento en marcha. Puedes dejar de compartirlas olvidando el sensor. Tu equipo también puede buscar y conectar tus sensores desde Track4Race.")
             }
             DisclosureGroup("Compatibilidad y conexión") {
                 pairingTip("Favero Assioma DUO o DUO-Shi", "Usa el canal Bluetooth unificado y conecta un solo sensor para recibir la potencia total.")
@@ -54,7 +61,8 @@ struct CyclingSensorsView: View {
             }
         }
         .navigationTitle("Sensores Bluetooth")
-        .onDisappear { sensors.stopScan() }
+        .onDisappear { if remote.notice == nil { sensors.stopScan() } }
+
     }
 
     private func measurement(_ title: String, value: Int?, unit: String) -> some View {
