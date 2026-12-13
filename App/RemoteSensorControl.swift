@@ -30,7 +30,9 @@ final class RemoteSensorControl: ObservableObject {
     private var lastSync: TimeInterval?
     private var fastUntil: TimeInterval = 0
     private var inFlight = false
-    private var authorized = true
+    /// nil hasta la primera respuesta de Track4Race; false si el dispositivo
+    /// no está dado de alta (la pantalla de inicio lo muestra).
+    @Published private(set) var isAuthorized: Bool?
 
     init(sensors: CyclingSensors, deviceID: @escaping @MainActor () -> String, isTracking: @escaping @MainActor () -> Bool) {
         self.sensors = sensors
@@ -46,7 +48,7 @@ final class RemoteSensorControl: ObservableObject {
     func tick() {
         let now = ProcessInfo.processInfo.systemUptime
         let busy = sensors.isScanning || now < fastUntil || !acks.isEmpty
-        let interval: TimeInterval = !authorized ? 300 : (busy ? 3 : 12)
+        let interval: TimeInterval = isAuthorized == false ? 300 : (busy ? 3 : 12)
         if let lastSync, now - lastSync < interval { return }
         lastSync = now
         Task { await sync() }
@@ -75,9 +77,9 @@ final class RemoteSensorControl: ObservableObject {
         do {
             let (data, response) = try await URLSession.shared.data(for: request)
             guard let http = response as? HTTPURLResponse else { return }
-            if http.statusCode == 404 { authorized = false; return }
+            if http.statusCode == 404 { isAuthorized = false; return }
             guard (200..<300).contains(http.statusCode) else { return }
-            authorized = true
+            isAuthorized = true
             acks.removeAll { sentAcks.contains($0) }
             let commands = try JSONDecoder().decode(Response.self, from: data).commands
             for command in commands where !acks.contains(command.id) {

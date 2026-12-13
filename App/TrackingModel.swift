@@ -10,6 +10,9 @@ final class TrackingModel: NSObject, ObservableObject, CLLocationManagerDelegate
     @Published private(set) var lastReport: Date?
     @Published private(set) var isTracking = false
     @Published private(set) var isConfigured = false
+    @Published private(set) var locationPermission: CLAuthorizationStatus = .notDetermined
+    /// Posiciones guardadas que aún no han llegado a Traccar.
+    @Published private(set) var pendingCount = 0
     let sensors = CyclingSensors()
     private(set) var remote: RemoteSensorControl!
 
@@ -20,7 +23,9 @@ final class TrackingModel: NSObject, ObservableObject, CLLocationManagerDelegate
     /// About 4 hours of reports at 2 s while there is no coverage. Saved to
     /// disk so nothing is lost if the app is closed before it is all sent:
     /// Track4Race builds each rider's activity history from these reports.
-    private var pending = ReportQueue<TrackingReport>(capacity: 7200)
+    private var pending = ReportQueue<TrackingReport>(capacity: 7200) {
+        didSet { if pendingCount != pending.count { pendingCount = pending.count } }
+    }
     private let store = PendingReportStore()
     private var lastPersist: TimeInterval = 0
     private var persistedCount = 0
@@ -36,6 +41,11 @@ final class TrackingModel: NSObject, ObservableObject, CLLocationManagerDelegate
     private var session: Int64 {
         get { (UserDefaults.standard.object(forKey: sessionKey) as? NSNumber)?.int64Value ?? 0 }
         set { UserDefaults.standard.set(NSNumber(value: newValue), forKey: sessionKey) }
+    }
+
+    /// Inicio de la actividad en curso (para el cronómetro de la pantalla).
+    var activityStart: Date? {
+        session > 0 ? Date(timeIntervalSince1970: TimeInterval(session)) : nil
     }
 
     private var wantsTracking: Bool {
@@ -60,6 +70,7 @@ final class TrackingModel: NSObject, ObservableObject, CLLocationManagerDelegate
         locationManager.activityType = .fitness
         locationManager.pausesLocationUpdatesAutomatically = false
         locationManager.showsBackgroundLocationIndicator = true
+        locationPermission = locationManager.authorizationStatus
         do {
             deviceID = try DeviceIdentity.readOrCreate()
             isConfigured = endpoint?.scheme?.lowercased() == "https" && endpoint?.host != nil
@@ -146,6 +157,7 @@ final class TrackingModel: NSObject, ObservableObject, CLLocationManagerDelegate
     }
 
     func locationManagerDidChangeAuthorization(_ manager: CLLocationManager) {
+        locationPermission = manager.authorizationStatus
         guard wantsTracking else { return }
         if manager.authorizationStatus == .authorizedAlways { beginUpdates() }
     }

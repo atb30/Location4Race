@@ -38,8 +38,10 @@ jobs:
           test -n "$APP_PATH"
           xcrun simctl install "$DEVICE_ID" "$APP_PATH"
           xcrun simctl status_bar "$DEVICE_ID" override --time 09:41 --batteryState charged --batteryLevel 100 --wifiBars 3 --cellularBars 4
-          xcrun simctl launch "$DEVICE_ID" com.track4race.location4race.development
-          sleep 3
+          # El identificador sale de la propia app (cambia según la configuración).
+          BUNDLE_ID="$(/usr/libexec/PlistBuddy -c 'Print :CFBundleIdentifier' "$APP_PATH/Info.plist")"
+          xcrun simctl launch "$DEVICE_ID" "$BUNDLE_ID"
+          sleep 4
           mkdir -p build/screenshots
           xcrun simctl io "$DEVICE_ID" screenshot build/screenshots/location4race-iphone.png
           sips -g pixelWidth -g pixelHeight build/screenshots/location4race-iphone.png

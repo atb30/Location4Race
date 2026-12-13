@@ -60,6 +60,10 @@ final class CyclingSensors: NSObject, ObservableObject, CBCentralManagerDelegate
     @Published private(set) var selected: Set<UUID> = []
     @Published private(set) var isScanning = false
     @Published private(set) var status = "Busca sensores Bluetooth cercanos."
+    /// Qué mide cada sensor vinculado ("heart", "power", "cadence"),
+    /// recordado aunque no se haya vuelto a detectar.
+    @Published private(set) var knownKinds: [UUID: Set<String>] = [:]
+    private let kindsKey = "location4race.sensor-kinds"
 
     private let preferenceKey = "location4race.cycling-sensors"
     private var central: CBCentralManager?
@@ -78,6 +82,10 @@ final class CyclingSensors: NSObject, ObservableObject, CBCentralManagerDelegate
             return (id, name)
         })
         selected = Set(names.keys)
+        let savedKinds = UserDefaults.standard.dictionary(forKey: kindsKey) as? [String: [String]] ?? [:]
+        knownKinds = Dictionary(uniqueKeysWithValues: savedKinds.compactMap { key, value in
+            UUID(uuidString: key).map { ($0, Set(value)) }
+        })
         if !selected.isEmpty { activate() }
     }
 
@@ -176,6 +184,18 @@ final class CyclingSensors: NSObject, ObservableObject, CBCentralManagerDelegate
         saveSelection()
     }
 
+    /// Lo que mide un sensor: lo anunciado al buscarlo y lo visto al conectarlo.
+    func kinds(of id: UUID) -> Set<String> {
+        (knownKinds[id] ?? []).union(discovered[id]?.kinds ?? [])
+    }
+
+    private func learn(_ kind: String, for id: UUID) {
+        guard !(knownKinds[id]?.contains(kind) ?? false) else { return }
+        knownKinds[id, default: []].insert(kind)
+        let saved = Dictionary(uniqueKeysWithValues: knownKinds.map { ($0.key.uuidString, Array($0.value).sorted()) })
+        UserDefaults.standard.set(saved, forKey: kindsKey)
+    }
+
     private func saveSelection() {
         let saved = Dictionary(uniqueKeysWithValues: selected.map { ($0.uuidString, names[$0] ?? "Sensor Bluetooth") })
         UserDefaults.standard.set(saved, forKey: preferenceKey)
@@ -257,6 +277,11 @@ final class CyclingSensors: NSObject, ObservableObject, CBCentralManagerDelegate
         guard error == nil, connected.contains(peripheral.identifier) else { return }
         for service in peripheral.services ?? [] {
             guard let metric = Metric(rawValue: service.uuid.uuidString) else { continue }
+            switch metric {
+            case .heart: learn("heart", for: peripheral.identifier)
+            case .power: learn("power", for: peripheral.identifier)
+            case .cadence: learn("cadence", for: peripheral.identifier)
+            }
             peripheral.discoverCharacteristics([metric.characteristic], for: service)
         }
     }
@@ -287,7 +312,11 @@ final class CyclingSensors: NSObject, ObservableObject, CBCentralManagerDelegate
             if let power = CyclingMeasurements.power(bytes) {
                 samples.power = Reading(value: power.watts, date: now)
                 record("power", max(0, power.watts))
-                if let event = power.crank { updateCadence(event, metric: metric, now: now, samples: &samples) }
+                if let event = power.crank {
+                    // Este potenciómetro también da la cadencia.
+                    learn("cadence", for: id)
+                    updateCadence(event, metric: metric, now: now, samples: &samples)
+                }
             }
         }
         data[id] = samples
