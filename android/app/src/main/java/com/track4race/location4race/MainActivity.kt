@@ -1,0 +1,549 @@
+package com.track4race.location4race
+
+import android.Manifest
+import android.annotation.SuppressLint
+import android.app.Activity
+import android.content.ClipData
+import android.content.ClipboardManager
+import android.content.Context
+import android.content.Intent
+import android.content.pm.PackageManager
+import android.graphics.Canvas
+import android.graphics.Color
+import android.graphics.Paint
+import android.graphics.RectF
+import android.graphics.Typeface
+import android.graphics.drawable.GradientDrawable
+import android.net.Uri
+import android.os.Build
+import android.os.Bundle
+import android.os.Handler
+import android.os.Looper
+import android.os.PowerManager
+import android.provider.Settings
+import android.view.Gravity
+import android.view.MotionEvent
+import android.view.View
+import android.widget.LinearLayout
+import android.widget.ScrollView
+import android.widget.TextView
+import android.widget.Toast
+
+/** Las tres pantallas de la skin nueva: inicio, emparejar y en carrera. */
+class MainActivity : Activity() {
+    private enum class Kind(val key: String, val title: String, val addTitle: String, val unit: String, val wakeUp: String) {
+        HEART("heart", "Pulso", "Añadir pulso", "lpm", "Ponte la banda y humedece los electrodos"),
+        POWER("power", "Potencia", "Añadir potencia", "W", "Pedalea o gira las bielas unas vueltas"),
+        CADENCE("cadence", "Cadencia", "Añadir cadencia", "rpm", "Gira las bielas unas vueltas"),
+    }
+
+    private sealed class Screen {
+        object Home : Screen()
+        data class Pair(val kind: Kind) : Screen()
+        object Race : Screen()
+    }
+
+    private val app get() = application as L4RApp
+    private val main = Handler(Looper.getMainLooper())
+    private var screen: Screen = Screen.Home
+    private var signature = ""
+    private val liveValues = mutableMapOf<String, TextView>()
+    private lateinit var scroll: ScrollView
+    private var copiedUntil = 0L
+
+    private val refresher = object : Runnable {
+        override fun run() {
+            render()
+            main.postDelayed(this, 1000)
+        }
+    }
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        scroll = ScrollView(this).apply { setBackgroundColor(GROUND); isFillViewport = true }
+        setContentView(scroll)
+    }
+
+    override fun onResume() {
+        super.onResume()
+        main.post(refresher)
+    }
+
+    override fun onPause() {
+        main.removeCallbacks(refresher)
+        if (screen is Screen.Pair) app.sensors.stopScan()
+        super.onPause()
+    }
+
+    @Deprecated("Navegación hacia atrás")
+    override fun onBackPressed() {
+        if (screen is Screen.Pair) show(Screen.Home) else @Suppress("DEPRECATION") super.onBackPressed()
+    }
+
+    private fun show(next: Screen) {
+        if (screen is Screen.Pair && next !is Screen.Pair) app.sensors.stopScan()
+        screen = next
+        signature = ""
+        scroll.scrollTo(0, 0)
+        render()
+    }
+
+    private fun render() {
+        if (app.tracker.isTracking && screen !is Screen.Race) screen = Screen.Race
+        if (!app.tracker.isTracking && screen is Screen.Race) screen = Screen.Home
+        when (val s = screen) {
+            Screen.Home -> renderHome()
+            is Screen.Pair -> renderPair(s.kind)
+            Screen.Race -> renderRace()
+        }
+    }
+
+    // ---------------------------------------------------------------- Inicio
+
+    private data class Slot(val name: String?, val connected: Boolean, val viaPower: Boolean)
+
+    private fun slot(kind: Kind): Slot {
+        val sensors = app.sensors
+        val mine = sensors.selected.filter { kind.key in sensors.kinds(it) }
+        val pick = mine.sortedWith(
+            compareByDescending<String> { it in sensors.connected }
+                .thenBy { if (kind == Kind.CADENCE && "power" in sensors.kinds(it)) 1 else 0 },
+        ).firstOrNull()
+        if (pick == null) return Slot(null, false, false)
+        return Slot(sensors.names[pick] ?: "Sensor Bluetooth", pick in sensors.connected, kind == Kind.CADENCE && "power" in sensors.kinds(pick))
+    }
+
+    private fun checks(): List<Pair<String, Boolean?>> {
+        val tracker = app.tracker
+        val sensors = app.sensors
+        val gps: Boolean? = if (!tracker.hasLocationPermission()) null else tracker.isGpsEnabled
+        val bt: Boolean? = when (sensors.bluetoothState) {
+            "poweredOn" -> true
+            "poweredOff", "unsupported" -> false
+            else -> null
+        }
+        val covered = Kind.values().count { slot(it).connected }
+        return listOf(
+            (if (app.remote.isAuthorized == false) "Sin autorizar" else "Autorizado") to app.remote.isAuthorized,
+            "GPS" to gps,
+            "Bluetooth" to bt,
+            "Sensores $covered/3" to (if (covered > 0) true else null),
+        )
+    }
+
+    private fun renderHome() {
+        val slots = Kind.values().map { slot(it) }
+        val list = checks()
+        val sig = "home|$slots|$list|${app.tracker.message}|${app.tracker.pendingCount}|${System.currentTimeMillis() < copiedUntil}"
+        if (sig == signature) { updateLive(); return }
+        signature = sig
+        liveValues.clear()
+        val y = scroll.scrollY
+        val root = column(padding = 14)
+
+        // Cabecera e identificador
+        val header = row().apply { gravity = Gravity.CENTER_VERTICAL }
+        header.addView(text("Location4Race", 18f, INK, bold = true), LinearLayout.LayoutParams(0, wrap(), 1f))
+        val id = app.tracker.deviceId
+        val chip = text(if (System.currentTimeMillis() < copiedUntil) "Copiado" else id.take(8) + "…" + id.takeLast(4), 12f, NAVY, bold = true).apply {
+            typeface = Typeface.MONOSPACE
+            background = rounded(Color.WHITE, 99, stroke = LINE)
+            setPadding(dp(10), dp(6), dp(10), dp(6))
+            setOnClickListener {
+                (getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager).setPrimaryClip(ClipData.newPlainText("ID", id))
+                copiedUntil = System.currentTimeMillis() + 1500
+                render()
+            }
+        }
+        header.addView(chip)
+        root.addView(header)
+
+        // Lista de comprobación
+        val done = list.count { it.second == true }
+        val card = column(padding = 14).apply { background = rounded(NAVY, 18) }
+        card.addView(text(if (done == list.size) "Listo para salir" else "Casi listo para salir", 18f, Color.WHITE, bold = true))
+        list.forEach { (label, state) ->
+            val mark = when (state) { true -> "✓"; false -> "!"; null -> "○" }
+            card.addView(text("$mark  $label", 14f, Color.WHITE).apply { setPadding(0, dp(4), 0, 0) })
+        }
+        if (app.remote.isAuthorized == false) {
+            card.addView(text("Entrega el identificador al administrador para que lo autorice en Track4Race.", 12f, Color.WHITE).apply { setPadding(0, dp(6), 0, 0) })
+        }
+        if (!app.tracker.isGpsEnabled && app.tracker.hasLocationPermission()) {
+            card.setOnClickListener { startActivity(Intent(Settings.ACTION_LOCATION_SOURCE_SETTINGS)) }
+        }
+        root.addView(card, margins(top = 12))
+
+        root.addView(text("Mis sensores", 16f, INK, bold = true), margins(top = 14))
+        Kind.values().forEachIndexed { i, kind -> root.addView(slotView(kind, slots[i]), margins(top = 8)) }
+
+        // Iniciar
+        val enabled = app.tracker.deviceId.isNotEmpty()
+        val start = text("▶  Iniciar seguimiento", 17f, Color.WHITE, bold = true).apply {
+            gravity = Gravity.CENTER
+            background = rounded(NAVY, 16)
+            minHeight = dp(56)
+            alpha = if (enabled) 1f else 0.5f
+            setOnClickListener { startPressed() }
+        }
+        root.addView(start, margins(top = 16))
+        val status = if (app.tracker.pendingCount > 0) "${app.tracker.message} · ${app.tracker.pendingCount} por enviar"
+            else if (app.tracker.message.startsWith("Listo") || app.tracker.message.startsWith("Seguimiento detenido")) "Posición cada 2 s · sigue con la pantalla apagada"
+            else app.tracker.message
+        root.addView(text(status, 12f, MUTED).apply { gravity = Gravity.CENTER }, margins(top = 6))
+
+        scroll.removeAllViews()
+        scroll.addView(root)
+        scroll.post { scroll.scrollTo(0, y) }
+        updateLive()
+    }
+
+    private fun slotView(kind: Kind, slot: Slot): View {
+        val r = row().apply {
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(dp(12), dp(10), dp(12), dp(10))
+            background = if (slot.name == null) rounded(0xFFF8FAFD.toInt(), 16, stroke = 0xFF9FB0CC.toInt(), dashed = true)
+                else rounded(Color.WHITE, 16, stroke = LINE)
+            setOnClickListener { openPair(kind) }
+        }
+        val texts = column()
+        texts.addView(text(if (slot.name == null) "+  ${kind.addTitle}" else kind.title, 15f, if (slot.name == null) NAVY else INK, bold = true))
+        val subtitle = when {
+            slot.name == null && kind == Kind.HEART && app.sensors.hasWatchHeartRate -> "Sin banda: se usará el pulso del reloj"
+            slot.name == null && kind == Kind.CADENCE -> "Opcional · muchos potenciómetros ya la dan"
+            slot.name == null -> "Toca para buscar"
+            slot.viaPower -> "Desde ${slot.name}"
+            slot.connected -> "${slot.name} · Conectado"
+            else -> "${slot.name} · Esperando conexión"
+        }
+        texts.addView(text(subtitle, 12f, if (slot.name != null && !slot.connected) AMBER else MUTED))
+        r.addView(texts, LinearLayout.LayoutParams(0, wrap(), 1f))
+        if (slot.name != null || (kind == Kind.HEART && app.sensors.hasWatchHeartRate)) {
+            val value = text("—", 22f, INK, bold = true)
+            liveValues[kind.key] = value
+            r.addView(value)
+            r.addView(text(" ${kind.unit}", 11f, MUTED))
+        }
+        return r
+    }
+
+    private fun updateLive() {
+        val t = app.sensors.telemetry()
+        liveValues["heart"]?.text = t.heartRate?.toString() ?: "—"
+        liveValues["power"]?.text = t.power?.toString() ?: "—"
+        liveValues["cadence"]?.text = t.cadence?.toString() ?: "—"
+    }
+
+    private fun startPressed() {
+        val needed = mutableListOf(Manifest.permission.ACCESS_FINE_LOCATION, Manifest.permission.ACCESS_COARSE_LOCATION, Manifest.permission.BODY_SENSORS)
+        if (Build.VERSION.SDK_INT >= 31) needed += listOf(Manifest.permission.BLUETOOTH_SCAN, Manifest.permission.BLUETOOTH_CONNECT)
+        if (Build.VERSION.SDK_INT >= 33) needed += Manifest.permission.POST_NOTIFICATIONS
+        val missing = needed.filter { checkSelfPermission(it) != PackageManager.PERMISSION_GRANTED }
+        if (missing.isNotEmpty()) requestPermissions(missing.toTypedArray(), REQUEST_START) else beginTracking()
+    }
+
+    @SuppressLint("BatteryLife")
+    private fun beginTracking() {
+        if (!app.tracker.hasLocationPermission()) {
+            Toast.makeText(this, "Sin permiso de ubicación no se puede enviar la posición", Toast.LENGTH_LONG).show()
+            return
+        }
+        // Que el ahorro de batería no cierre la app en mitad de la salida.
+        val power = getSystemService(POWER_SERVICE) as PowerManager
+        if (!power.isIgnoringBatteryOptimizations(packageName)) {
+            runCatching {
+                startActivity(Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS, Uri.parse("package:$packageName")))
+            }
+        }
+        app.startTracking()
+        main.postDelayed({ render() }, 500)
+    }
+
+    // ---------------------------------------------------------------- Emparejar
+
+    private fun openPair(kind: Kind) {
+        val needed = if (Build.VERSION.SDK_INT >= 31) listOf(Manifest.permission.BLUETOOTH_SCAN, Manifest.permission.BLUETOOTH_CONNECT)
+            else listOf(Manifest.permission.ACCESS_FINE_LOCATION)
+        val missing = needed.filter { checkSelfPermission(it) != PackageManager.PERMISSION_GRANTED }
+        show(Screen.Pair(kind))
+        if (missing.isNotEmpty()) requestPermissions(missing.toTypedArray(), REQUEST_SCAN) else app.sensors.startScan(120_000)
+    }
+
+    private data class Candidate(val address: String, val name: String, val rssi: Int?, val mine: Boolean, val connected: Boolean, val note: String)
+
+    private fun candidates(kind: Kind): List<Candidate> {
+        val s = app.sensors
+        fun fits(a: String) = kind.key in s.kinds(a) || (kind == Kind.CADENCE && "power" in s.kinds(a))
+        fun note(a: String, mine: Boolean, connected: Boolean): String = when {
+            mine && connected -> "Vinculado y conectado"
+            mine -> "Vinculado · esperando conexión"
+            kind == Kind.CADENCE && "power" in s.kinds(a) -> "Potenciómetro · suele dar cadencia"
+            else -> "Libre"
+        }
+        val now = System.currentTimeMillis()
+        val mine = s.selected.filter(::fits).map { Candidate(it, s.names[it] ?: "Sensor Bluetooth", s.discovered[it]?.rssi, true, it in s.connected, note(it, true, it in s.connected)) }
+        val nearby = s.discovered.filter { it.key !in s.selected && now - it.value.seenAt < 60_000 && fits(it.key) }
+            .entries.sortedByDescending { it.value.rssi }
+            .map { Candidate(it.key, s.names[it.key] ?: it.value.name, it.value.rssi, false, false, note(it.key, false, false)) }
+        return mine.sortedBy { it.name } + nearby
+    }
+
+    private fun renderPair(kind: Kind) {
+        val list = candidates(kind)
+        val sig = "pair|$kind|${list.map { "${it.address}${it.mine}${it.connected}${(it.rssi ?: 0) / 10}" }}|${app.sensors.isScanning}|${app.sensors.bluetoothState}"
+        if (sig == signature) return
+        signature = sig
+        val y = scroll.scrollY
+        val root = column(padding = 14)
+        root.addView(text("‹ Mis sensores", 15f, NAVY, bold = true).apply {
+            minHeight = dp(40); gravity = Gravity.CENTER_VERTICAL
+            setOnClickListener { show(Screen.Home) }
+        })
+        root.addView(text(kind.addTitle, 22f, INK, bold = true))
+        root.addView(text("Solo sensores de ${kind.title.lowercase()}, del más cercano al más lejano.", 13f, MUTED), margins(top = 2))
+        val tip = column(padding = 12).apply { background = rounded(Color.WHITE, 16, stroke = LINE) }
+        tip.addView(text(kind.wakeUp, 14f, INK, bold = true))
+        tip.addView(text(if (app.sensors.isScanning) "Así se despierta y aparece aquí. Buscando…" else app.sensors.status, 12f, MUTED))
+        root.addView(tip, margins(top = 10))
+        if (app.sensors.bluetoothState != "poweredOn") {
+            root.addView(text(app.sensors.status, 13f, AMBER), margins(top = 8))
+        }
+        root.addView(text("CERCA DE TI", 12f, MUTED, bold = true), margins(top = 12))
+        if (list.isEmpty()) root.addView(text("Todavía no aparece ninguno. Espera unos segundos.", 13f, MUTED), margins(top = 6))
+        list.forEach { root.addView(candidateView(it), margins(top = 8)) }
+        if (!app.sensors.isScanning) {
+            root.addView(text("Buscar otra vez", 14f, NAVY, bold = true).apply {
+                gravity = Gravity.CENTER; minHeight = dp(44); background = rounded(NAVY_SOFT, 12)
+                setOnClickListener { app.sensors.startScan(120_000); render() }
+            }, margins(top = 10))
+        }
+        val hasOne = list.any { it.mine }
+        root.addView(text(if (hasOne) "Hecho" else "Ahora no", 16f, if (hasOne) Color.WHITE else NAVY, bold = true).apply {
+            gravity = Gravity.CENTER; minHeight = dp(52)
+            background = if (hasOne) rounded(NAVY, 16) else rounded(Color.WHITE, 16, stroke = LINE)
+            setOnClickListener { show(Screen.Home) }
+        }, margins(top = 14))
+        scroll.removeAllViews()
+        scroll.addView(root)
+        scroll.post { scroll.scrollTo(0, y) }
+    }
+
+    private fun candidateView(c: Candidate): View {
+        val r = row().apply {
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(dp(12), dp(10), dp(10), dp(10))
+            background = rounded(Color.WHITE, 16, stroke = if (c.mine && c.connected) GREEN else LINE)
+        }
+        val texts = column()
+        val bars = c.rssi?.let { if (it > -60) "▮▮▮▮" else if (it > -70) "▮▮▮▯" else if (it > -80) "▮▮▯▯" else "▮▯▯▯" } ?: ""
+        texts.addView(text(c.name, 15f, INK, bold = true))
+        texts.addView(text(listOf(bars, c.note).filter { it.isNotEmpty() }.joinToString("  "), 12f, if (c.mine && !c.connected) AMBER else MUTED))
+        r.addView(texts, LinearLayout.LayoutParams(0, wrap(), 1f))
+        if (c.mine) {
+            r.addView(text("Quitar", 13f, RED, bold = true).apply {
+                setPadding(dp(10), dp(8), dp(10), dp(8)); background = rounded(RED_SOFT, 10)
+                setOnClickListener { app.sensors.forget(c.address); render() }
+            })
+        } else {
+            r.addView(text("Vincular", 14f, Color.WHITE, bold = true).apply {
+                setPadding(dp(14), dp(10), dp(14), dp(10)); background = rounded(NAVY, 12)
+                setOnClickListener { app.sensors.connect(c.address); render() }
+            })
+        }
+        return r
+    }
+
+    // ---------------------------------------------------------------- En carrera
+
+    private var raceBuilt = false
+    private lateinit var raceClock: TextView
+    private lateinit var racePower: TextView
+    private lateinit var raceHeart: TextView
+    private lateinit var raceCadence: TextView
+    private lateinit var raceSent: TextView
+    private lateinit var raceQueue: TextView
+    private lateinit var raceSensors: TextView
+
+    private fun renderRace() {
+        if (signature != "race") {
+            signature = "race"
+            buildRace()
+        }
+        val now = System.currentTimeMillis()
+        val start = app.tracker.session * 1000
+        val s = if (start > 0) maxOf(0L, (now - start) / 1000) else 0L
+        raceClock.text = String.format("%d:%02d:%02d", s / 3600, (s % 3600) / 60, s % 60)
+        val t = app.sensors.telemetry()
+        racePower.text = t.power?.toString() ?: "—"
+        raceHeart.text = t.heartRate?.toString() ?: "—"
+        raceCadence.text = t.cadence?.toString() ?: "—"
+        val last = app.tracker.lastReportAt
+        raceSent.text = if (last == null) "Buscando GPS…" else {
+            val ago = (now - last) / 1000
+            if (ago < 60) "hace $ago s" else "hace ${ago / 60} min"
+        }
+        raceSent.setTextColor(if (last != null && now - last <= 15_000) GREEN else AMBER)
+        val pending = app.tracker.pendingCount
+        raceQueue.text = if (pending > 1) "$pending en cola" else "Al día"
+        raceQueue.setTextColor(if (pending > 1) AMBER else GREEN)
+        val total = app.sensors.selected.size
+        val ok = app.sensors.selected.count { it in app.sensors.connected }
+        raceSensors.text = if (total == 0) "Sin sensores" else "$ok de $total OK"
+        raceSensors.setTextColor(if (total == 0) MUTED else if (ok == total) GREEN else AMBER)
+    }
+
+    private fun buildRace() {
+        val root = column(padding = 14)
+        val top = row().apply { gravity = Gravity.CENTER_VERTICAL }
+        top.addView(text("● EN DIRECTO", 13f, GREEN, bold = true).apply {
+            background = rounded(GREEN_SOFT, 99); setPadding(dp(10), dp(5), dp(10), dp(5))
+        })
+        top.addView(View(this), LinearLayout.LayoutParams(0, 1, 1f))
+        raceClock = text("0:00:00", 20f, INK, bold = true)
+        top.addView(raceClock)
+        root.addView(top)
+
+        val powerCard = column(padding = 14).apply { background = rounded(NAVY, 20) }
+        powerCard.addView(text("Potencia (W)", 13f, 0xFFC9D6EC.toInt(), bold = true))
+        racePower = text("—", 56f, Color.WHITE, bold = true)
+        powerCard.addView(racePower)
+        root.addView(powerCard, margins(top = 10))
+
+        val tiles = row()
+        fun tile(label: String, color: Int): TextView {
+            val c = column(padding = 12).apply { background = rounded(Color.WHITE, 16, stroke = LINE) }
+            c.addView(text(label, 12f, color, bold = true))
+            val v = text("—", 34f, INK, bold = true)
+            c.addView(v)
+            tiles.addView(c, LinearLayout.LayoutParams(0, wrap(), 1f).apply { if (tiles.childCount > 0) leftMargin = dp(8) })
+            return v
+        }
+        raceHeart = tile("Pulso (lpm)", RED)
+        raceCadence = tile("Cadencia (rpm)", NAVY)
+        root.addView(tiles, margins(top = 8))
+
+        val status = column(padding = 12).apply { background = rounded(Color.WHITE, 16, stroke = LINE) }
+        fun statusRow(label: String): TextView {
+            val r = row()
+            r.addView(text(label, 13f, INK), LinearLayout.LayoutParams(0, wrap(), 1f))
+            val v = text("", 13f, GREEN, bold = true)
+            r.addView(v)
+            status.addView(r, margins(top = if (status.childCount > 0) 6 else 0))
+            return v
+        }
+        raceSent = statusRow("Posición enviada")
+        raceQueue = statusRow("Cobertura")
+        raceSensors = statusRow("Sensores")
+        root.addView(status, margins(top = 8))
+
+        root.addView(text("Tu equipo te ve en Track4Race. No hace falta tocar nada.", 12f, NAVY).apply {
+            background = rounded(NAVY_SOFT, 12); setPadding(dp(10), dp(8), dp(10), dp(8))
+        }, margins(top = 8))
+
+        root.addView(HoldToStop(this) { app.stopTracking(); show(Screen.Home) }, LinearLayout.LayoutParams(match(), dp(56)).apply { topMargin = dp(12) })
+        scroll.removeAllViews()
+        scroll.addView(root)
+    }
+
+    /** Detener solo tras mantener pulsado 1,2 s: evita pararlo con un roce. */
+    private class HoldToStop(context: Context, val onStop: () -> Unit) : View(context) {
+        private val paint = Paint(Paint.ANTI_ALIAS_FLAG)
+        private val density = context.resources.displayMetrics.density
+        private var pressedAt = 0L
+        private val tick = object : Runnable {
+            override fun run() {
+                invalidate()
+                if (pressedAt == 0L) return
+                if (System.currentTimeMillis() - pressedAt >= 1200) {
+                    pressedAt = 0L
+                    performHapticFeedback(android.view.HapticFeedbackConstants.LONG_PRESS)
+                    onStop()
+                } else postDelayed(this, 16)
+            }
+        }
+
+        init { contentDescription = "Mantén pulsado para detener el seguimiento" }
+
+        @SuppressLint("ClickableViewAccessibility")
+        override fun onTouchEvent(event: MotionEvent): Boolean {
+            when (event.actionMasked) {
+                MotionEvent.ACTION_DOWN -> { pressedAt = System.currentTimeMillis(); post(tick) }
+                MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> { pressedAt = 0L; invalidate() }
+            }
+            return true
+        }
+
+        override fun onDraw(canvas: Canvas) {
+            val r = 16 * density
+            val rect = RectF(density, density, width - density, height - density)
+            paint.style = Paint.Style.FILL; paint.color = Color.WHITE
+            canvas.drawRoundRect(rect, r, r, paint)
+            if (pressedAt != 0L) {
+                val f = ((System.currentTimeMillis() - pressedAt) / 1200f).coerceIn(0f, 1f)
+                paint.color = RED_SOFT
+                canvas.drawRoundRect(RectF(rect.left, rect.top, rect.left + rect.width() * f, rect.bottom), r, r, paint)
+            }
+            paint.style = Paint.Style.STROKE; paint.strokeWidth = 2 * density; paint.color = RED
+            canvas.drawRoundRect(rect, r, r, paint)
+            paint.style = Paint.Style.FILL; paint.textSize = 15 * density; paint.typeface = Typeface.DEFAULT_BOLD
+            paint.textAlign = Paint.Align.CENTER
+            canvas.drawText("■  Mantén pulsado para detener", width / 2f, height / 2f + 5 * density, paint)
+        }
+    }
+
+    // ---------------------------------------------------------------- Permisos
+
+    override fun onRequestPermissionsResult(requestCode: Int, permissions: Array<out String>, grantResults: IntArray) {
+        super.onRequestPermissionsResult(requestCode, permissions, grantResults)
+        when (requestCode) {
+            REQUEST_START -> beginTracking()
+            REQUEST_SCAN -> { app.sensors.startScan(120_000); signature = ""; render() }
+        }
+    }
+
+    // ---------------------------------------------------------------- Ayudas de diseño
+
+    private fun dp(v: Int) = (v * resources.displayMetrics.density).toInt()
+    private fun wrap() = LinearLayout.LayoutParams.WRAP_CONTENT
+    private fun match() = LinearLayout.LayoutParams.MATCH_PARENT
+
+    private fun column(padding: Int = 0) = LinearLayout(this).apply {
+        orientation = LinearLayout.VERTICAL
+        setPadding(dp(padding), dp(padding), dp(padding), dp(padding))
+    }
+
+    private fun row() = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+
+    private fun text(value: String, size: Float, color: Int, bold: Boolean = false) = TextView(this).apply {
+        text = value
+        textSize = size
+        setTextColor(color)
+        if (bold) setTypeface(typeface, Typeface.BOLD)
+    }
+
+    private fun margins(top: Int = 0) = LinearLayout.LayoutParams(match(), wrap()).apply { topMargin = dp(top) }
+
+    private fun rounded(fill: Int, radius: Int, stroke: Int? = null, dashed: Boolean = false) = GradientDrawable().apply {
+        setColor(fill)
+        cornerRadius = dp(radius).toFloat()
+        if (stroke != null) {
+            if (dashed) setStroke(dp(2), stroke, dp(6).toFloat(), dp(4).toFloat()) else setStroke(dp(1), stroke)
+        }
+    }
+
+    companion object {
+        private const val REQUEST_START = 1
+        private const val REQUEST_SCAN = 2
+        private const val NAVY = 0xFF14305E.toInt()
+        private const val NAVY_SOFT = 0xFFE4ECF8.toInt()
+        private const val GROUND = 0xFFF3F5F9.toInt()
+        private const val INK = 0xFF0F1B2D.toInt()
+        private const val MUTED = 0xFF5B6577.toInt()
+        private const val LINE = 0xFFE3E8F0.toInt()
+        private const val GREEN = 0xFF1E7F4F.toInt()
+        private const val GREEN_SOFT = 0xFFE3F4EC.toInt()
+        private const val RED = 0xFFC2253A.toInt()
+        private const val RED_SOFT = 0xFFFBE7EA.toInt()
+        private const val AMBER = 0xFFB45309.toInt()
+    }
+}

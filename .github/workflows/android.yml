@@ -1,0 +1,62 @@
+name: Android (reloj)
+
+on:
+  push:
+    paths:
+      - 'android/**'
+      - '.github/workflows/android.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  apk:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: android
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: android-actions/setup-android@v3
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.9'
+      - name: Firma fija (si están los secretos)
+        env:
+          KEYSTORE_B64: ${{ secrets.L4R_ANDROID_KEYSTORE_B64 }}
+        run: |
+          if [ -n "$KEYSTORE_B64" ]; then
+            echo "$KEYSTORE_B64" | base64 -d > "$RUNNER_TEMP/l4r.jks"
+            echo "L4R_KEYSTORE_PATH=$RUNNER_TEMP/l4r.jks" >> "$GITHUB_ENV"
+          else
+            echo "::warning::Sin secreto L4R_ANDROID_KEYSTORE_B64: el APK va con firma de depuración y no se podrá instalar encima de otro."
+          fi
+      - name: Pruebas
+        run: gradle --no-daemon testDebugUnitTest
+      - name: Compilar APK
+        env:
+          L4R_KEYSTORE_PASSWORD: ${{ secrets.L4R_ANDROID_KEYSTORE_PASSWORD }}
+          L4R_KEY_ALIAS: ${{ secrets.L4R_ANDROID_KEY_ALIAS }}
+          L4R_KEY_PASSWORD: ${{ secrets.L4R_ANDROID_KEY_PASSWORD }}
+        run: |
+          gradle --no-daemon assembleRelease
+          cp app/build/outputs/apk/release/app-release.apk "$RUNNER_TEMP/Location4Race-${GITHUB_RUN_NUMBER}.apk"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Location4Race-android-${{ github.run_number }}
+          path: ${{ runner.temp }}/Location4Race-${{ github.run_number }}.apk
+      # Enlace fijo para descargar desde el navegador del reloj:
+      # https://github.com/atb30/Location4Race/releases/download/android-latest/Location4Race.apk
+      - name: Publicar descarga
+        if: github.ref == 'refs/heads/main' || github.event_name == 'workflow_dispatch'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          cp "$RUNNER_TEMP/Location4Race-${GITHUB_RUN_NUMBER}.apk" "$RUNNER_TEMP/Location4Race.apk"
+          gh release view android-latest >/dev/null 2>&1 || gh release create android-latest --prerelease --title "Location4Race para reloj Android" --notes "APK para instalar en el reloj. Se actualiza con cada compilación."
+          gh release upload android-latest "$RUNNER_TEMP/Location4Race.apk" --clobber
