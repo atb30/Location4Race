@@ -10,10 +10,14 @@ public struct ReportQueue<Element> {
     public let capacity: Int
     private var items: [Element] = []
 
-    public init(capacity: Int) {
+    public init(capacity: Int, elements: [Element] = []) {
         precondition(capacity > 0)
         self.capacity = capacity
+        items = Array(elements.suffix(capacity))
     }
+
+    /// Reports from oldest to newest, for saving the queue to disk.
+    public var elements: [Element] { items }
 
     public var count: Int { items.count }
     public var isEmpty: Bool { items.isEmpty }

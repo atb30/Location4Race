@@ -17,13 +17,26 @@ final class TrackingModel: NSObject, ObservableObject, CLLocationManagerDelegate
     private let endpoint: URL?
     private var lastAttempt: TimeInterval?
     private var sendTask: Task<Void, Never>?
-    /// About 30 minutes of reports at 2 s while there is no coverage.
-    private var pending = ReportQueue<TrackingReport>(capacity: 900)
+    /// About 4 hours of reports at 2 s while there is no coverage. Saved to
+    /// disk so nothing is lost if the app is closed before it is all sent:
+    /// Track4Race builds each rider's activity history from these reports.
+    private var pending = ReportQueue<TrackingReport>(capacity: 7200)
+    private let store = PendingReportStore()
+    private var lastPersist: TimeInterval = 0
+    private var persistedCount = 0
     private var lastReportedFix: Date?
     /// Uptime before which a failed send is not retried (avoids hammering a dead network).
     private var retryNotBefore: TimeInterval = 0
     private var isMoving = false
     private let trackingPreferenceKey = "location4race.tracking-enabled"
+    private let sessionKey = "location4race.session"
+
+    /// Start time (epoch seconds) of the current activity, 0 when stopped.
+    /// Kept across relaunches so a resumed ride stays one activity.
+    private var session: Int64 {
+        get { (UserDefaults.standard.object(forKey: sessionKey) as? NSNumber)?.int64Value ?? 0 }
+        set { UserDefaults.standard.set(NSNumber(value: newValue), forKey: sessionKey) }
+    }
 
     private var wantsTracking: Bool {
         get { UserDefaults.standard.bool(forKey: trackingPreferenceKey) }
@@ -33,6 +46,9 @@ final class TrackingModel: NSObject, ObservableObject, CLLocationManagerDelegate
     override init() {
         endpoint = (Bundle.main.object(forInfoDictionaryKey: "TraccarOsmAndEndpoint") as? String).flatMap(URL.init(string:))
         super.init()
+        let saved = store.load()
+        pending = ReportQueue(capacity: 7200, elements: saved)
+        persistedCount = pending.count
         remote = RemoteSensorControl(
             sensors: sensors,
             deviceID: { [weak self] in self?.deviceID ?? "" },
@@ -50,6 +66,10 @@ final class TrackingModel: NSObject, ObservableObject, CLLocationManagerDelegate
             message = isConfigured ? "Listo para iniciar" : "Servicio de seguimiento sin configurar"
             if wantsTracking {
                 Task { @MainActor [weak self] in self?.resumeTrackingIfPossible() }
+            }
+            if !pending.isEmpty {
+                message = "\(pending.count) posiciones pendientes de enviar"
+                Task { @MainActor [weak self] in self?.flushPending() }
             }
         } catch {
             message = error.localizedDescription
@@ -69,6 +89,9 @@ final class TrackingModel: NSObject, ObservableObject, CLLocationManagerDelegate
         guard CLLocationManager.locationServicesEnabled() else {
             message = "Activa Localización en los ajustes del iPhone."
             return
+        }
+        if !wantsTracking || session == 0 {
+            session = Int64(Date().timeIntervalSince1970)
         }
         wantsTracking = true
         switch locationManager.authorizationStatus {
@@ -93,14 +116,15 @@ final class TrackingModel: NSObject, ObservableObject, CLLocationManagerDelegate
         locationManager.allowsBackgroundLocationUpdates = false
         wantsTracking = false
         isTracking = false
-        sendTask?.cancel()
-        sendTask = nil
-        pending.removeAll()
-        lastReportedFix = nil
-        retryNotBefore = 0
+        session = 0
+        // Lo que quede en cola se sigue enviando: forma parte de la actividad.
         lastAttempt = nil
         isMoving = false
-        message = "Seguimiento detenido"
+        persistPending(force: true)
+        message = pending.isEmpty
+            ? "Seguimiento detenido"
+            : "Seguimiento detenido · enviando \(pending.count) pendientes"
+        flushPending()
     }
 
     private func beginUpdates() {
@@ -147,9 +171,33 @@ final class TrackingModel: NSObject, ObservableObject, CLLocationManagerDelegate
 
         lastAttempt = instant
         if pending.isEmpty, sendTask == nil { retryNotBefore = 0 }
-        let telemetry = isMoving ? sensors.telemetry(at: now) : CyclingTelemetry()
-        pending.push(TrackingReport(location: location, telemetry: telemetry))
+        // Always drain the sensor averages so a stop is not mixed into the
+        // first report after it; send them only while riding.
+        let averaged = sensors.reportTelemetry(at: now)
+        let telemetry = isMoving ? averaged : CyclingTelemetry()
+        pending.push(TrackingReport(location: location, telemetry: telemetry, session: session))
+        persistPending()
         pumpQueue()
+    }
+
+    /// Retries the backlog. Called every few seconds while the app is open,
+    /// so reports left over after stopping, or from a previous run, get sent.
+    func flushPending() {
+        pumpQueue()
+    }
+
+    /// Saves the backlog at most every 15 s while it grows (and at once when
+    /// forced or when it has just emptied), so a closed app loses little.
+    private func persistPending(force: Bool = false) {
+        let now = ProcessInfo.processInfo.systemUptime
+        if pending.isEmpty {
+            guard persistedCount != 0 else { return }
+        } else if !force, now - lastPersist < 15 {
+            return
+        }
+        lastPersist = now
+        persistedCount = pending.count
+        store.save(pending.elements)
     }
 
     /// Sends queued reports one after another, newest first. A new report
@@ -171,18 +219,27 @@ final class TrackingModel: NSObject, ObservableObject, CLLocationManagerDelegate
                         self.lastReport = Date()
                     }
                     let backlog = self.pending.count
-                    self.message = backlog > 1
-                        ? "Posición enviada · recuperando \(backlog) pendientes"
-                        : "Posición enviada · cada \(Int(MotionReportingPolicy.interval(isMoving: self.isMoving))) s"
+                    self.persistPending()
+                    if !self.isTracking {
+                        self.message = backlog > 0
+                            ? "Seguimiento detenido · enviando \(backlog) pendientes"
+                            : "Seguimiento detenido · todo enviado"
+                    } else {
+                        self.message = backlog > 1
+                            ? "Posición enviada · recuperando \(backlog) pendientes"
+                            : "Posición enviada · cada \(Int(MotionReportingPolicy.interval(isMoving: self.isMoving))) s"
+                    }
                 } catch TrackingTransportError.notAuthorized {
                     // The server will not accept this ID; queuing more would only grow the backlog.
                     guard !Task.isCancelled else { break }
                     self.pending.removeAll()
+                    self.persistPending(force: true)
                     self.message = TrackingTransportError.notAuthorized.localizedDescription
                     break
                 } catch {
                     guard !Task.isCancelled else { break }
                     self.pending.restore(report) { $0.timestamp < $1.timestamp }
+                    self.persistPending()
                     self.retryNotBefore = ProcessInfo.processInfo.systemUptime + 3
                     self.message = "Sin conexión · \(self.pending.count) posiciones en cola"
                     break

@@ -44,7 +44,17 @@ Para iOS y TestFlight no se debe exponer el HTTP plano de 5055 a Internet. El VP
 
 ## Datos que consume Track4Race
 
-Cuando el iPhone detecta movimiento, Location4Race añade al informe GPS las lecturas Bluetooth disponibles como atributos numéricos de posición en Traccar: `heartRate` (lpm), `cadence` (rpm) y `power` (W). Los campos sin una lectura reciente se omiten. Una integración que muestre estas métricas debe leerlas de `position.attributes`.
+Cuando el iPhone detecta movimiento, Location4Race añade al informe GPS las lecturas Bluetooth disponibles como atributos numéricos de posición en Traccar: `heartRate` (lpm), `cadence` (rpm) y `power` (W). Cada valor es la **media de las lecturas recibidas desde el informe anterior** (unos 2 s en marcha); si en ese intervalo no llegó ninguna, se envía la última lectura reciente. Los campos sin una lectura reciente se omiten. Parado no se envían. Una integración que muestre estas métricas debe leerlas de `position.attributes`.
+
+### Actividades (histórico por corredora)
+
+Track4Race construye el histórico a partir de las posiciones que ya guarda Traccar; Location4Race no sube archivos aparte.
+
+- **`session`** (atributo numérico): instante de inicio del seguimiento en segundos Unix. Todas las posiciones de una misma salida llevan el mismo valor, también tras cerrar y reabrir la app. Una actividad = dispositivo + `session`; empieza en la primera posición y termina en la última.
+- **Orden de llegada:** sin cobertura, la app guarda hasta unas 4 horas de posiciones (también en disco) y al recuperar señal envía primero la más reciente y luego las atrasadas. Pueden llegar minutos u horas tarde y desordenadas: ordenar siempre por `fixTime` y recalcular la actividad cuando entren posiciones antiguas.
+- **Duplicados:** si la app se cierra durante el envío, al reabrirla puede repetir algunas posiciones. Considerar duplicadas las de mismo dispositivo y mismo `fixTime`.
+- **Al detener**, lo pendiente se sigue enviando; una actividad puede seguir recibiendo posiciones después de su última posición en directo.
+- **Cálculos recomendados** (sobre la serie remuestreada a 1 s, rellenando hacia delante cada valor como máximo 5 s): distancia, tiempo en movimiento, desnivel, potencia media, normalizada (media móvil de 30 s, cuarta potencia), IF y TSS con el FTP de la corredora, kJ, pulso medio y máximo, cadencia media (sin ceros), y la mejor potencia media para cada duración de 1 s a 60 min.
 
 La sincronización con Traccar debe unir:
 

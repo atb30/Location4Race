@@ -3,7 +3,7 @@ import Combine
 import Foundation
 import Location4RaceCore
 
-struct CyclingTelemetry: Equatable {
+struct CyclingTelemetry: Equatable, Codable, Sendable {
     var heartRate: Int?
     var cadence: Int?
     var power: Int?
@@ -65,6 +65,8 @@ final class CyclingSensors: NSObject, ObservableObject, CBCentralManagerDelegate
     private var central: CBCentralManager?
     private var peripherals: [UUID: CBPeripheral] = [:]
     private var data: [UUID: SensorData] = [:]
+    /// Lecturas acumuladas desde el último informe, para enviar medias.
+    private var windows: [String: AverageWindow] = [:]
     private var wantsScan = false
     private var scanStopTask: Task<Void, Never>?
 
@@ -276,6 +278,7 @@ final class CyclingSensors: NSObject, ObservableObject, CBCentralManagerDelegate
         switch metric {
         case .heart:
             samples.heartRate = CyclingMeasurements.heartRate(bytes).map { Reading(value: $0, date: now) }
+            if let bpm = samples.heartRate?.value { record("heart", bpm) }
         case .cadence:
             if let event = CyclingMeasurements.cadenceEvent(bytes) {
                 updateCadence(event, metric: metric, now: now, samples: &samples)
@@ -283,6 +286,7 @@ final class CyclingSensors: NSObject, ObservableObject, CBCentralManagerDelegate
         case .power:
             if let power = CyclingMeasurements.power(bytes) {
                 samples.power = Reading(value: power.watts, date: now)
+                record("power", max(0, power.watts))
                 if let event = power.crank { updateCadence(event, metric: metric, now: now, samples: &samples) }
             }
         }
@@ -293,16 +297,44 @@ final class CyclingSensors: NSObject, ObservableObject, CBCentralManagerDelegate
         if let previous = samples.crank[metric] {
             let gap = now.timeIntervalSince(previous.changedAt)
             if previous.event == event {
-                if gap >= 3 { samples.cadence[metric] = Reading(value: 0, date: now) }
+                if gap >= 3 {
+                    samples.cadence[metric] = Reading(value: 0, date: now)
+                    record(cadenceKey(metric), 0)
+                }
                 return
             }
             if gap < 8, let rpm = event.cadence(since: previous.event) {
                 samples.cadence[metric] = Reading(value: rpm, date: now)
+                record(cadenceKey(metric), rpm)
             } else {
                 samples.cadence[metric] = nil
             }
         }
         samples.crank[metric] = CrankState(event: event, changedAt: now)
+    }
+
+    private func record(_ key: String, _ value: Int) {
+        windows[key, default: AverageWindow()].add(value)
+    }
+
+    private func cadenceKey(_ metric: Metric) -> String {
+        metric == .cadence ? "cadence.sensor" : "cadence.power"
+    }
+
+    /// Lo que va en cada informe: la media de cada métrica desde el informe
+    /// anterior. Si en ese intervalo no llegó ninguna lectura, la última
+    /// reciente (como antes). Siempre vacía las medias acumuladas.
+    func reportTelemetry(at now: Date) -> CyclingTelemetry {
+        let latest = telemetry(at: now)
+        let heart = windows["heart"]?.take()
+        let power = windows["power"]?.take()
+        let sensorCadence = windows["cadence.sensor"]?.take()
+        let powerCadence = windows["cadence.power"]?.take()
+        return CyclingTelemetry(
+            heartRate: heart ?? latest.heartRate,
+            cadence: sensorCadence ?? powerCadence ?? latest.cadence,
+            power: power ?? latest.power
+        )
     }
 
     func telemetry(at now: Date) -> CyclingTelemetry {

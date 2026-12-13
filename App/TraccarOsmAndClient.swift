@@ -15,8 +15,9 @@ enum TrackingTransportError: LocalizedError {
     }
 }
 
-/// One GPS fix plus the sensor readings taken at the same moment.
-struct TrackingReport: Sendable {
+/// One GPS fix plus the sensor averages since the previous report.
+/// Codable so the offline queue survives the app being closed.
+struct TrackingReport: Sendable, Codable {
     let latitude: Double
     let longitude: Double
     let timestamp: Date
@@ -27,8 +28,11 @@ struct TrackingReport: Sendable {
     /// Degrees from true north, negative when unknown.
     let course: Double
     let telemetry: CyclingTelemetry
+    /// Activity this report belongs to: the start time (epoch seconds) of the
+    /// tracking session. Track4Race groups positions into activities with it.
+    let session: Int64
 
-    init(location: CLLocation, telemetry: CyclingTelemetry) {
+    init(location: CLLocation, telemetry: CyclingTelemetry, session: Int64) {
         latitude = location.coordinate.latitude
         longitude = location.coordinate.longitude
         timestamp = location.timestamp
@@ -37,6 +41,7 @@ struct TrackingReport: Sendable {
         speed = location.speed
         course = location.course
         self.telemetry = telemetry
+        self.session = session
     }
 }
 
@@ -85,6 +90,9 @@ struct TraccarOsmAndClient: Sendable {
         }
         if report.course >= 0 {
             query.append(URLQueryItem(name: "bearing", value: Self.number("%.1f", report.course)))
+        }
+        if report.session > 0 {
+            query.append(URLQueryItem(name: "session", value: String(report.session)))
         }
         components.queryItems = query + report.telemetry.queryItems
         guard let url = components.url else { throw TrackingTransportError.invalidEndpoint }

@@ -13,6 +13,7 @@ struct Location4RaceApp: App {
                 .task {
                     while !Task.isCancelled {
                         tracking.remote.tick()
+                        tracking.flushPending()
                         try? await Task.sleep(nanoseconds: 3_000_000_000)
                     }
                 }
