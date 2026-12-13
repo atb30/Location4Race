@@ -7,7 +7,16 @@ struct Location4RaceApp: App {
 
     var body: some Scene {
         WindowGroup {
-            ContentView().environmentObject(tracking)
+            ContentView()
+                .environmentObject(tracking)
+                // Con la app abierta: comprobar órdenes de sensores de Track4Race.
+                .task {
+                    while !Task.isCancelled {
+                        tracking.remote.tick()
+                        tracking.flushPending()
+                        try? await Task.sleep(nanoseconds: 3_000_000_000)
+                    }
+                }
         }
     }
 }
@@ -16,7 +25,8 @@ struct ContentView: View {
     @EnvironmentObject private var tracking: TrackingModel
 
     var body: some View {
-        NavigationStack {
+        NavigationView {
+            ScrollView {
             VStack(spacing: 24) {
                 ZStack {
                     Image(systemName: "mappin.circle.fill")
@@ -68,6 +78,12 @@ struct ContentView: View {
                 .controlSize(.large)
                 .disabled(!tracking.isConfigured || tracking.deviceID.isEmpty)
 
+                NavigationLink {
+                    CyclingSensorsView(sensors: tracking.sensors, remote: tracking.remote)
+                } label: {
+                    Label("Sensores Bluetooth", systemImage: "sensor.tag.radiowaves.forward")
+                }
+
                 VStack(spacing: 6) {
                     Text("Entrega este identificador al administrador. Solo podrá aparecer en Track4Race cuando se autorice y se asocie a un corredor.")
                     Text("El seguimiento continúa en segundo plano y con la pantalla bloqueada. Si fuerzas el cierre de la app, ábrela de nuevo para reanudarlo.")
@@ -76,10 +92,11 @@ struct ContentView: View {
                 .font(.footnote)
                 .foregroundStyle(.secondary)
                 .multilineTextAlignment(.center)
-                Spacer()
             }
             .padding()
+            }
             .navigationBarTitleDisplayMode(.inline)
         }
+        .navigationViewStyle(.stack)
     }
 }

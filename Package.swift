@@ -3,7 +3,7 @@ import PackageDescription
 
 let package = Package(
     name: "Location4Race",
-    platforms: [.iOS(.v17), .macOS(.v14)],
+    platforms: [.iOS(.v15), .macOS(.v14)],
     products: [.library(name: "Location4RaceCore", targets: ["Location4RaceCore"])],
     targets: [
         .target(name: "Location4RaceCore", path: "Sources/Location4RaceCore"),

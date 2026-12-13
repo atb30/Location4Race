@@ -2,6 +2,8 @@
 
 Cliente iPhone sencillo para enviar ubicación a Traccar y mostrarla en Track4Race.
 
+Requiere iOS 15.0 o posterior.
+
 ## Flujo de activación
 
 1. Al abrir la app se muestra un identificador `L4R-…` propio del iPhone.
@@ -20,7 +22,9 @@ Apple puede cambiar el IDFV si se eliminan del teléfono todas las apps del mism
 
 Con el permiso de ubicación configurado como «Siempre», el seguimiento continúa con la pantalla bloqueada y mientras la app está en segundo plano. Como en cualquier app de ubicación de iOS, si el usuario fuerza el cierre deslizando la app fuera del selector, Apple impide que siga enviando posiciones hasta que se abra de nuevo.
 
-Mientras el seguimiento está activo, la app intenta enviar una posición cada 10 segundos, tanto en movimiento como en parada. iOS puede ajustar ligeramente ese intervalo según la disponibilidad del GPS, la cobertura y el ahorro de energía.
+Mientras el seguimiento está activo, la app envía una posición cada 2 segundos en marcha y cada 10 segundos en parada, con velocidad (`speed`, nudos) y rumbo (`bearing`, grados) para que Track4Race pueda mover el icono con fluidez. Si se pierde la cobertura, las posiciones se guardan en cola (unos 30 minutos) y al recuperarla se envía primero la más reciente y después el resto para completar el histórico. Los envíos dependen de que iOS entregue una posición reciente.
+
+En **Sensores Bluetooth** puedes vincular pulsómetros, potenciómetros y sensores de cadencia Bluetooth LE con los perfiles estándar Heart Rate, Cycling Power y Cycling Speed and Cadence. Durante el seguimiento en marcha se envían las lecturas recientes junto con el GPS. Los sensores que solo emiten ANT+ requieren otro receptor.
 
 ## Servidor de producción
 
