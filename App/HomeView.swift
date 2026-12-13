@@ -127,17 +127,12 @@ struct HomeView: View {
             }
             LazyVGrid(columns: [GridItem(.flexible(), alignment: .leading), GridItem(.flexible(), alignment: .leading)], spacing: 8) {
                 ForEach(list) { check in
-                    Button { check.action?() } label: {
-                        HStack(spacing: 8) {
-                            checkMark(check.state)
-                            Text(check.label).font(.system(size: 13, weight: .medium)).lineLimit(1).minimumScaleFactor(0.8)
-                            if check.action != nil {
-                                Image(systemName: "chevron.right").font(.system(size: 10, weight: .bold)).opacity(0.7)
-                            }
-                        }
+                    // Solo es botón si lleva a Ajustes (un botón desactivado se vería apagado).
+                    if let action = check.action {
+                        Button(action: action) { checkLabel(check, link: true) }.buttonStyle(.plain)
+                    } else {
+                        checkLabel(check, link: false)
                     }
-                    .buttonStyle(.plain)
-                    .disabled(check.action == nil)
                 }
             }
             if remote.isAuthorized == false {
@@ -148,6 +143,16 @@ struct HomeView: View {
         .foregroundColor(.white)
         .padding(18)
         .background(RoundedRectangle(cornerRadius: 22).fill(Color.l4rNavy))
+    }
+
+    private func checkLabel(_ check: Check, link: Bool) -> some View {
+        HStack(spacing: 8) {
+            checkMark(check.state)
+            Text(check.label).font(.system(size: 13, weight: .medium)).lineLimit(1).minimumScaleFactor(0.8)
+            if link {
+                Image(systemName: "chevron.right").font(.system(size: 10, weight: .bold)).opacity(0.7)
+            }
+        }
     }
 
     @ViewBuilder
@@ -225,6 +230,7 @@ struct HomeView: View {
         VStack(spacing: 6) {
             Text("El seguimiento continúa en segundo plano y con la pantalla bloqueada. Si fuerzas el cierre de la app, ábrela de nuevo para reanudarlo.")
             Link("Política de privacidad", destination: URL(string: "https://track4race.com/privacy.html")!)
+                .foregroundColor(.l4rNavy)
         }
         .font(.footnote)
         .foregroundColor(.l4rMuted)
