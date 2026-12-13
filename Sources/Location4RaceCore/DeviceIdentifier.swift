@@ -16,7 +16,9 @@ public enum MotionReportingPolicy {
         speed >= (wasMoving ? 0.4 : 0.8)
     }
 
+    /// Seconds between reports. Short while moving so Track4Race can show the
+    /// rider close to real time; longer when stopped to save battery and data.
     public static func interval(isMoving: Bool) -> TimeInterval {
-        isMoving ? 5 : 10
+        isMoving ? 2 : 10
     }
 }

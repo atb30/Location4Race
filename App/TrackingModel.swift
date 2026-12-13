@@ -17,6 +17,11 @@ final class TrackingModel: NSObject, ObservableObject, CLLocationManagerDelegate
     private let endpoint: URL?
     private var lastAttempt: TimeInterval?
     private var sendTask: Task<Void, Never>?
+    /// About 30 minutes of reports at 2 s while there is no coverage.
+    private var pending = ReportQueue<TrackingReport>(capacity: 900)
+    private var lastReportedFix: Date?
+    /// Uptime before which a failed send is not retried (avoids hammering a dead network).
+    private var retryNotBefore: TimeInterval = 0
     private var isMoving = false
     private let trackingPreferenceKey = "location4race.tracking-enabled"
 
@@ -90,6 +95,9 @@ final class TrackingModel: NSObject, ObservableObject, CLLocationManagerDelegate
         isTracking = false
         sendTask?.cancel()
         sendTask = nil
+        pending.removeAll()
+        lastReportedFix = nil
+        retryNotBefore = 0
         lastAttempt = nil
         isMoving = false
         message = "Seguimiento detenido"
@@ -128,27 +136,59 @@ final class TrackingModel: NSObject, ObservableObject, CLLocationManagerDelegate
         if location.speed >= 0 {
             isMoving = MotionReportingPolicy.isMoving(speed: location.speed, wasMoving: isMoving)
         }
-        guard sendTask == nil, let endpoint else { return }
+        guard endpoint != nil else { return }
         let reportInterval = MotionReportingPolicy.interval(isMoving: isMoving)
         let instant = ProcessInfo.processInfo.systemUptime
-        if let lastAttempt, instant - lastAttempt < reportInterval { return }
+        if let lastAttempt, instant - lastAttempt < reportInterval - 0.25 {
+            // Not time for a new report, but retry anything left over from a lost connection.
+            pumpQueue()
+            return
+        }
 
         lastAttempt = instant
-        message = "Enviando posición…"
-        let id = deviceID
+        if pending.isEmpty, sendTask == nil { retryNotBefore = 0 }
         let telemetry = isMoving ? sensors.telemetry(at: now) : CyclingTelemetry()
-        sendTask = Task {
-            defer { if !Task.isCancelled { sendTask = nil } }
-            do {
-                try Task.checkCancellation()
-                try await TraccarOsmAndClient(endpoint: endpoint).send(location: location, deviceID: id, telemetry: telemetry)
-                guard !Task.isCancelled else { return }
-                lastReport = Date()
-                message = "Posición enviada · próxima en unos \(Int(reportInterval)) s"
-            } catch {
-                guard !Task.isCancelled else { return }
-                message = "No se pudo enviar la posición: \(error.localizedDescription)"
+        pending.push(TrackingReport(location: location, telemetry: telemetry))
+        pumpQueue()
+    }
+
+    /// Sends queued reports one after another, newest first. A new report
+    /// never waits behind an older one, and a request in flight never blocks
+    /// the next GPS fix from being queued.
+    private func pumpQueue() {
+        guard sendTask == nil, !pending.isEmpty, let endpoint,
+              ProcessInfo.processInfo.systemUptime >= retryNotBefore else { return }
+        let id = deviceID
+        let client = TraccarOsmAndClient(endpoint: endpoint)
+        sendTask = Task { [weak self] in
+            while !Task.isCancelled {
+                guard let self, let report = self.pending.popNewest() else { break }
+                do {
+                    try await client.send(report, deviceID: id)
+                    guard !Task.isCancelled else { break }
+                    if report.timestamp >= (self.lastReportedFix ?? .distantPast) {
+                        self.lastReportedFix = report.timestamp
+                        self.lastReport = Date()
+                    }
+                    let backlog = self.pending.count
+                    self.message = backlog > 1
+                        ? "Posición enviada · recuperando \(backlog) pendientes"
+                        : "Posición enviada · cada \(Int(MotionReportingPolicy.interval(isMoving: self.isMoving))) s"
+                } catch TrackingTransportError.notAuthorized {
+                    // The server will not accept this ID; queuing more would only grow the backlog.
+                    guard !Task.isCancelled else { break }
+                    self.pending.removeAll()
+                    self.message = TrackingTransportError.notAuthorized.localizedDescription
+                    break
+                } catch {
+                    guard !Task.isCancelled else { break }
+                    self.pending.restore(report) { $0.timestamp < $1.timestamp }
+                    self.retryNotBefore = ProcessInfo.processInfo.systemUptime + 3
+                    self.message = "Sin conexión · \(self.pending.count) posiciones en cola"
+                    break
+                }
             }
+            if !Task.isCancelled { self?.sendTask = nil }
         }
     }
 

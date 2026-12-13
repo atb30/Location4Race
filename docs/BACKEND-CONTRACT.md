@@ -24,7 +24,9 @@ Desautorizar o desactivar un dispositivo lo oculta en Track4Race. Para bloquear 
 
 ## Traccar
 
-La app utiliza el protocolo HTTP OsmAnd. Traccar documenta `id`, `lat`, `lon`, `timestamp`, `altitude` y `accuracy` como parámetros válidos; el ID se compara con el `uniqueId` registrado. El puerto habitual de ese protocolo es 5055, mientras que 8082 sirve el panel de administración.
+La app utiliza el protocolo HTTP OsmAnd. Envía `id`, `lat`, `lon`, `timestamp` (milisegundos Unix), `altitude`, `accuracy`, `speed` (nudos) y `bearing` (grados) cuando iOS los conoce; el ID se compara con el `uniqueId` registrado. En marcha se envía cada 2 s; las posiciones sin cobertura se reenvían después, la más reciente primero, por lo que pueden llegar a Traccar fuera de orden.
+
+Para no perder ese ritmo, Traccar no debe filtrar por tiempo o distancia (`filter.enable` desactivado, o sin `filter.minPeriod`/`filter.distance` mayores de 1–2 s / pocos metros). El puerto habitual de ese protocolo es 5055, mientras que 8082 sirve el panel de administración.
 
 La configuración de Traccar debe incluir o conservar este comportamiento:
 
