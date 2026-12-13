@@ -45,6 +45,9 @@ jobs:
           mkdir -p build/screenshots
           xcrun simctl io "$DEVICE_ID" screenshot build/screenshots/location4race-iphone.png
           sips -g pixelWidth -g pixelHeight build/screenshots/location4race-iphone.png
+          # Copia pequeña en el registro (para revisarla sin descargar artefactos).
+          sips -Z 1000 -s format jpeg -s formatOptions 70 build/screenshots/location4race-iphone.png --out build/screenshots/preview.jpg >/dev/null
+          echo "PREVIEW-BEGIN"; base64 -i build/screenshots/preview.jpg | fold -w 2000; echo "PREVIEW-END"
       - name: Upload screenshot
         uses: actions/upload-artifact@v7
         with:
