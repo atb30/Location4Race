@@ -9,10 +9,7 @@ struct Location4RaceApp: App {
         WindowGroup {
             Group {
                 if ProcessInfo.processInfo.arguments.contains("-docsSensors") {
-                    NavigationView {
-                        CyclingSensorsView(sensors: tracking.sensors, remote: tracking.remote)
-                    }
-                    .navigationViewStyle(.stack)
+                    SensorPairingView(kind: .power, sensors: tracking.sensors)
                 } else {
                     ContentView()
                 }

@@ -90,8 +90,12 @@ final class TrackingModel: NSObject, ObservableObject, CLLocationManagerDelegate
     /// Solo para las capturas de la documentación: seguimiento en marcha de ejemplo.
     func docsDemoTracking() {
         isTracking = true
-        message = "Seguimiento activo · enviando cada segundo"
+        session = Int64(Date().timeIntervalSince1970) - 3725
+        message = "Posición enviada · cada 2 s"
         lastReport = Date()
+        Timer.scheduledTimer(withTimeInterval: 1, repeats: true) { [weak self] _ in
+            Task { @MainActor in self?.lastReport = Date().addingTimeInterval(-1) }
+        }
     }
 
     func toggleTracking() {

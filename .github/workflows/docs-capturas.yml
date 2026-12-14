@@ -20,7 +20,7 @@ jobs:
           DEVICE_ID="$(xcrun simctl list devices available -j | jq -r '[.devices[][] | select(.name | test("iPhone (17|16) Pro$"))][0].udid // empty')"
           test -n "$DEVICE_ID" || DEVICE_ID="$(xcrun simctl list devices available -j | jq -r '[.devices[][] | select(.name | startswith("iPhone"))][0].udid')"
           xcrun simctl boot "$DEVICE_ID"; xcrun simctl bootstatus "$DEVICE_ID" -b
-          xcodebuild -project Location4Race.xcodeproj -scheme Location4Race -configuration Debug -destination "platform=iOS Simulator,id=$DEVICE_ID" -derivedDataPath build/DerivedData build | tail -5
+          xcodebuild -project Location4Race.xcodeproj -scheme Location4Race -configuration Debug -destination "platform=iOS Simulator,id=$DEVICE_ID" -derivedDataPath build/DerivedData build | grep -E "error:|BUILD" || true
           APP="$(find build/DerivedData/Build/Products/Debug-iphonesimulator -maxdepth 1 -name 'Location4Race.app' -print -quit)"
           BUNDLE="$(/usr/libexec/PlistBuddy -c 'Print :CFBundleIdentifier' "$APP/Info.plist")"
           xcrun simctl install "$DEVICE_ID" "$APP"
@@ -29,7 +29,8 @@ jobs:
           shot() { xcrun simctl terminate "$DEVICE_ID" "$BUNDLE" 2>/dev/null || true; xcrun simctl launch "$DEVICE_ID" "$BUNDLE" "${@:2}"; sleep 6; xcrun simctl io "$DEVICE_ID" screenshot "out/$1.png"; }
           shot l4r-inicio -docsDemo
           shot l4r-siguiendo -docsDemo -docsTracking
-          shot l4r-sensores -docsDemo -docsSensors
+          shot l4r-emparejar -docsDemo -docsSensors
+          xcrun simctl terminate "$DEVICE_ID" "$BUNDLE"; xcrun simctl launch "$DEVICE_ID" "$BUNDLE" -docsDemo; sleep 5; xcrun simctl io "$DEVICE_ID" screenshot out/l4r-inicio-b.png
       - name: Publicar
         run: |
           cd out && git init -q -b docs-capturas && git add -A && git -c user.name=ci -c user.email=ci@track4race commit -qm capturas && git push -qf "https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}.git" docs-capturas
