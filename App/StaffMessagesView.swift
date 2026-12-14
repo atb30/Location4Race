@@ -63,6 +63,7 @@ struct StaffMessagesView: View {
                 .padding(.horizontal, 14)
             }
             HStack(spacing: 8) {
+                HoldToTalkButton(inbox: inbox)
                 TextField("Escribe un mensaje…", text: $text)
                     .textFieldStyle(.plain).padding(.horizontal, 14).padding(.vertical, 11)
                     .background(Capsule().fill(Color.white)).overlay(Capsule().stroke(Color.l4rLine))
@@ -118,7 +119,12 @@ struct StaffMessagesView: View {
         HStack {
             Spacer(minLength: 40)
             VStack(alignment: .trailing, spacing: 4) {
-                Text(item.text).font(.system(size: 17, weight: item.kind == "quick" ? .bold : .regular))
+                if item.kind == "voice" {
+                    Label("Mensaje de voz\(item.duration.map { " · \(Int($0.rounded())) s" } ?? "")", systemImage: "waveform")
+                        .font(.system(size: 16, weight: .bold))
+                } else {
+                    Text(item.text).font(.system(size: 17, weight: item.kind == "quick" ? .bold : .regular))
+                }
                 Label("Pendiente de enviar", systemImage: "clock").font(.caption2).opacity(0.8)
             }
             .padding(.horizontal, 14).padding(.vertical, 10).foregroundColor(.white)

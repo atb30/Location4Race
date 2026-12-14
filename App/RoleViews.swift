@@ -210,6 +210,8 @@ struct StaffRaceView: View {
                             .background(RoundedRectangle(cornerRadius: 20).fill(Color.white))
                     }
 
+                    HoldToTalkButton(inbox: inbox, large: true)
+
                     if !inbox.quick.isEmpty {
                         LazyVGrid(columns: [GridItem(.flexible()), GridItem(.flexible())], spacing: 8) {
                             ForEach(inbox.quick, id: \.self) { phrase in

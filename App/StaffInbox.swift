@@ -29,7 +29,12 @@ final class StaffInbox: ObservableObject {
         var isMine: Bool { from == "staff" }
         var date: Date { ISO8601DateFormatter.withFraction.date(from: created_at) ?? ISO8601DateFormatter().date(from: created_at) ?? Date() }
     }
-    struct Outgoing: Codable, Identifiable, Equatable { let id: String; let kind: String; let text: String; let createdAt: Date }
+    struct Outgoing: Codable, Identifiable, Equatable {
+        let id: String; let kind: String; let text: String; let createdAt: Date
+        /// Mensaje de voz guardado en el teléfono hasta que se pueda enviar.
+        var audioFile: String? = nil
+        var duration: Double? = nil
+    }
 
     private struct Inbox: Decodable {
         let staff: Bool
@@ -118,11 +123,29 @@ final class StaffInbox: ObservableObject {
         Task { await flushOutgoing(); await sync() }
     }
 
+    /// Envía un mensaje de voz grabado (m4a). Se guarda primero en el teléfono
+    /// para no perderlo si no hay cobertura.
+    func sendVoice(recording: URL, duration: Double) {
+        let id = UUID().uuidString
+        let name = "\(id).m4a"
+        do {
+            try FileManager.default.createDirectory(at: Self.voiceDir, withIntermediateDirectories: true)
+            try FileManager.default.moveItem(at: recording, to: Self.voiceDir.appendingPathComponent(name))
+        } catch { return }
+        outgoing.append(Outgoing(id: id, kind: "voice", text: "", createdAt: Date(), audioFile: name, duration: duration))
+        save()
+        Task { await flushOutgoing(); await sync() }
+    }
+
+    static var voiceDir: URL {
+        FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0].appendingPathComponent("staff-voice", isDirectory: true)
+    }
+
     // MARK: - Red
 
     private func post(_ path: String, _ payload: [String: Any]) async throws -> (Data, Int) {
         guard let base else { throw URLError(.badURL) }
-        var request = URLRequest(url: base.appendingPathComponent(path), timeoutInterval: 8)
+        var request = URLRequest(url: base.appendingPathComponent(path), timeoutInterval: payload["audio_base64"] == nil ? 8 : 30)
         request.httpMethod = "POST"
         request.setValue("application/json", forHTTPHeaderField: "Content-Type")
         request.httpBody = try JSONSerialization.data(withJSONObject: payload)
@@ -135,9 +158,22 @@ final class StaffInbox: ObservableObject {
         guard id.hasPrefix("L4R-") else { return }
         for item in outgoing {
             do {
-                let (_, status) = try await post("api/l4r/messages/send", ["device": id, "kind": item.kind, "text": item.text])
-                guard (200..<300).contains(status) else { online = status != 0; return }
+                var payload: [String: Any] = ["device": id, "kind": item.kind, "text": item.text]
+                var audioURL: URL?
+                if let file = item.audioFile {
+                    let url = Self.voiceDir.appendingPathComponent(file)
+                    guard let data = try? Data(contentsOf: url) else { outgoing.removeAll { $0.id == item.id }; save(); continue }
+                    payload["audio_base64"] = data.base64EncodedString()
+                    payload["audio_mime"] = "audio/mp4"
+                    payload["audio_duration"] = item.duration ?? 0
+                    audioURL = url
+                }
+                let (_, status) = try await post("api/l4r/messages/send", payload)
+                // Un mensaje que el servidor rechaza (vacío, formato, demasiado largo) no se reintenta.
+                let rejected = [400, 413].contains(status)
+                guard (200..<300).contains(status) || rejected else { online = status != 0; return }
                 outgoing.removeAll { $0.id == item.id }
+                if let audioURL { try? FileManager.default.removeItem(at: audioURL) }
                 save()
             } catch {
                 online = false

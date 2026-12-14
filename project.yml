@@ -12,7 +12,7 @@ packages:
 settings:
   base:
     SWIFT_VERSION: '5.9'
-    MARKETING_VERSION: '1.3'
+    MARKETING_VERSION: '1.4'
     CURRENT_PROJECT_VERSION: '1'
     ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
 targets:
@@ -51,6 +51,7 @@ targets:
         UILaunchScreen: {}
         NSLocationWhenInUseUsageDescription: Location4Race utiliza tu ubicación para enviar la posición durante el seguimiento que inicias tú.
         NSLocationAlwaysAndWhenInUseUsageDescription: Location4Race necesita seguir enviando tu posición a Track4Race mientras el seguimiento está activo, incluso con la pantalla bloqueada.
+        NSMicrophoneUsageDescription: Location4Race usa el micrófono solo mientras mantienes pulsado el botón de grabar, para enviar mensajes de voz a la dirección de tu equipo.
         NSBluetoothAlwaysUsageDescription: Location4Race conecta tus sensores de pulso, potencia y cadencia para enviar sus lecturas a Traccar durante el seguimiento en marcha.
         UIBackgroundModes: [location, bluetooth-central]
         UISupportedInterfaceOrientations: [UIInterfaceOrientationPortrait]
