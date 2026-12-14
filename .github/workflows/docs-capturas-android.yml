@@ -1,0 +1,47 @@
+name: Capturas documentación (reloj Android)
+on:
+  push:
+    branches: [docs/capturas-android]
+permissions:
+  contents: write
+jobs:
+  capturas:
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.9'
+      - name: Compilar APK
+        working-directory: android
+        run: gradle --no-daemon assembleDebug && cp app/build/outputs/apk/debug/app-debug.apk $RUNNER_TEMP/l4r.apk
+      - name: KVM
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules && sudo udevadm trigger --name-match=kvm
+      - name: Emulador y capturas
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 30
+          arch: x86_64
+          target: google_apis
+          emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -skin 400x460
+          disable-animations: true
+          script: |
+            adb shell wm density 240
+            adb install -r $RUNNER_TEMP/l4r.apk
+            adb shell pm grant com.track4race.location4race android.permission.ACCESS_FINE_LOCATION || true
+            adb shell pm grant com.track4race.location4race android.permission.ACCESS_COARSE_LOCATION || true
+            mkdir -p out
+            for mode in home pair race; do adb shell am force-stop com.track4race.location4race; adb shell am start -n com.track4race.location4race/.MainActivity --es docs $mode; sleep 6; adb exec-out screencap -p > out/reloj-$mode.png; done
+            adb shell input swipe 200 400 200 80 300; sleep 2; adb exec-out screencap -p > out/reloj-race-2.png
+            adb shell am force-stop com.track4race.location4race; adb shell am start -n com.track4race.location4race/.MainActivity --es docs home; sleep 5; adb shell input swipe 200 400 200 60 300; sleep 2; adb exec-out screencap -p > out/reloj-home-2.png
+            ls -la out
+      - name: Publicar
+        run: |
+          cd out && git init -q -b docs-capturas-android && git add -A && git -c user.name=ci -c user.email=ci@track4race commit -qm capturas && git push -qf "https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}.git" docs-capturas-android

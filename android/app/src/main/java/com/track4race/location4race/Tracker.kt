@@ -59,6 +59,15 @@ class Tracker(private val context: Context, private val sensors: SensorHub) {
         get() = prefs.getLong("session", 0)
         private set(value) { prefs.edit().putLong("session", value).apply() }
 
+    /** Solo para las capturas de la documentación: salida en marcha de ejemplo. */
+    fun docsDemo() {
+        isTracking = true
+        session = System.currentTimeMillis() / 1000 - 3725
+        message = "Enviando posición"
+        val h = android.os.Handler(android.os.Looper.getMainLooper())
+        h.post(object : Runnable { override fun run() { lastReportAt = System.currentTimeMillis() - 1000; h.postDelayed(this, 1000) } })
+    }
+
     fun hasLocationPermission() =
         context.checkSelfPermission(Manifest.permission.ACCESS_FINE_LOCATION) == PackageManager.PERMISSION_GRANTED
 

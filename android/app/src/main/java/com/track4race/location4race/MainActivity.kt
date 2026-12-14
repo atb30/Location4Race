@@ -62,6 +62,12 @@ class MainActivity : Activity() {
         super.onCreate(savedInstanceState)
         scroll = ScrollView(this).apply { setBackgroundColor(GROUND); isFillViewport = true }
         setContentView(scroll)
+        // Solo para las capturas de la documentación.
+        when (intent?.getStringExtra("docs")) {
+            "home" -> app.sensors.docsDemo()
+            "race" -> { app.sensors.docsDemo(); app.tracker.docsDemo() }
+            "pair" -> { app.sensors.docsDemo(); screen = Screen.Pair(Kind.POWER) }
+        }
     }
 
     override fun onResume() {

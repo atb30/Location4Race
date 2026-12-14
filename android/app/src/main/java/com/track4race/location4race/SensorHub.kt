@@ -325,6 +325,27 @@ class SensorHub(private val context: Context) {
     private fun record(key: String, value: Int) = windows.getOrPut(key) { AverageWindow() }.add(value)
 
     /** Última lectura reciente (8 s) de cada métrica. */
+    /** Solo para las capturas de la documentación: sensores y lecturas de ejemplo. */
+    fun docsDemo() {
+        val hr = "E4:7F:B2:11:22:33"; val pw = "C8:A1:5E:44:55:66"; val cd = "F0:11:22:33:44:88"
+        names[hr] = "HRM-Pro:123456"; names[pw] = "ASSIOMA21345U"; names[cd] = "Magene S3+"
+        knownKinds[hr] = mutableSetOf("heart"); knownKinds[pw] = mutableSetOf("power", "cadence")
+        discovered[hr] = Found("HRM-Pro:123456", -48, setOf("heart"), now())
+        discovered[pw] = Found("ASSIOMA21345U", -55, setOf("power", "cadence"), now())
+        discovered[cd] = Found("Magene S3+", -80, setOf("cadence"), now())
+        selected.addAll(listOf(hr, pw)); connected.addAll(listOf(hr, pw))
+        status = "Pulso y potencia conectados"
+        val tick = object : Runnable {
+            override fun run() {
+                val t = now(); val w = Math.sin(t / 7000.0)
+                readings[hr] = mutableMapOf("heart" to Reading((158 + w * 3).toInt(), t))
+                readings[pw] = mutableMapOf("power" to Reading((248 + w * 20).toInt(), t), "cadence.power" to Reading((88 + w * 3).toInt(), t))
+                main.postDelayed(this, 1000)
+            }
+        }
+        main.post(tick)
+    }
+
     fun telemetry(at: Long = now()): Telemetry {
         fun latest(key: String) = readings.values.mapNotNull { it[key] }.filter { at - it.at < 8000 }.maxByOrNull { it.at }?.value
         val heart = latest("heart") ?: watchHeart?.takeIf { at - it.at < 8000 }?.value
