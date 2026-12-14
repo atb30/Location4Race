@@ -34,7 +34,7 @@ class StaffInbox(private val context: Context, private val tracker: Tracker) {
         val id: String, val fromStaff: Boolean, val author: String, val kind: String, val text: String,
         val duration: Double?, val createdAt: String, val delivered: Boolean, val read: Boolean,
     )
-    data class Outgoing(val id: String, val kind: String, val text: String, val audioFile: String? = null, val duration: Double? = null)
+    data class Outgoing(val id: String, val kind: String, val text: String, val audioFile: String? = null, val duration: Double? = null, val error: String? = null)
 
     private val main = Handler(Looper.getMainLooper())
     private val net = Executors.newSingleThreadExecutor()
@@ -97,6 +97,19 @@ class StaffInbox(private val context: Context, private val tracker: Tracker) {
         refreshNow()
     }
 
+    /** Vuelve a intentar un mensaje que el servidor rechazó. */
+    fun retry(id: String) {
+        outgoing = outgoing.map { if (it.id == id) it.copy(error = null) else it }
+        save()
+        refreshNow()
+    }
+
+    fun discard(id: String) {
+        outgoing.firstOrNull { it.id == id }?.audioFile?.let { java.io.File(java.io.File(context.filesDir, "staff-voice"), it).delete() }
+        outgoing = outgoing.filter { it.id != id }
+        save()
+    }
+
     fun markAllRead() {
         val ids = messages.filter { !it.fromStaff && !it.read }.map { it.id }
         banner = null
@@ -136,25 +149,30 @@ class StaffInbox(private val context: Context, private val tracker: Tracker) {
         val device = tracker.deviceId
         if (device.isEmpty()) return
         inFlight = true
-        val toSend = outgoing.toList()
+        val toSend = outgoing.filter { it.error == null }
         val undelivered = messages.filter { !it.fromStaff && !it.delivered }.map { it.id }
         val read = pendingRead.toList()
         val known = messages.map { it.id }.toSet()
         net.execute {
             val sent = mutableListOf<String>()
+            val failed = mutableMapOf<String, String>()
             var reachable = true
             for (item in toSend) {
                 val payload = JSONObject().put("device", device).put("kind", item.kind).put("text", item.text)
                 val audio = item.audioFile?.let { java.io.File(java.io.File(context.filesDir, "staff-voice"), it) }
                 if (audio != null) {
-                    if (!audio.exists()) { sent += item.id; continue }
+                    if (!audio.exists()) { failed[item.id] = "No se encuentra la grabación"; continue }
                     payload.put("audio_base64", android.util.Base64.encodeToString(audio.readBytes(), android.util.Base64.NO_WRAP))
                         .put("audio_mime", "audio/mp4").put("audio_duration", item.duration ?: 0.0)
                 }
                 val r = runCatching { post("api/l4r/messages/send", payload, if (audio != null) 30_000 else 8000) }.getOrNull()
-                // Lo que el servidor rechaza (vacío, formato, demasiado largo) no se reintenta.
-                val rejected = r != null && (r.first == 400 || r.first == 413)
-                if (r == null || (r.first !in 200..299 && !rejected)) { reachable = r != null && r.first != 0; break }
+                // Rechazado por el servidor: no se borra; queda a la vista con el motivo.
+                if (r != null && (r.first == 400 || r.first == 403 || r.first == 413)) {
+                    val reason = runCatching { JSONObject(r.second).optString("error") }.getOrNull()?.takeIf { it.isNotEmpty() }
+                    failed[item.id] = reason ?: if (r.first == 413) "El servidor no admite audios tan grandes" else "El servidor lo ha rechazado (${r.first})"
+                    continue
+                }
+                if (r == null || r.first !in 200..299) { reachable = r != null && r.first != 0; break }
                 audio?.delete()
                 sent += item.id
             }
@@ -163,7 +181,10 @@ class StaffInbox(private val context: Context, private val tracker: Tracker) {
             }.getOrNull() else null
             main.post {
                 inFlight = false
-                if (sent.isNotEmpty()) { outgoing = outgoing.filter { it.id !in sent }; save() }
+                if (sent.isNotEmpty() || failed.isNotEmpty()) {
+                    outgoing = outgoing.filter { it.id !in sent }.map { o -> failed[o.id]?.let { o.copy(error = it) } ?: o }
+                    save()
+                }
                 if (result == null) { online = false; return@post }
                 val (status, body) = result
                 if (status == 404) { access = Access.PENDING; memberName = ""; online = true; messages = emptyList(); save(); return@post }
@@ -267,7 +288,8 @@ class StaffInbox(private val context: Context, private val tracker: Tracker) {
         val o = JSONArray()
         outgoing.forEach {
             o.put(JSONObject().put("id", it.id).put("kind", it.kind).put("text", it.text)
-                .put("audio", it.audioFile ?: JSONObject.NULL).put("duration", it.duration ?: JSONObject.NULL))
+                .put("audio", it.audioFile ?: JSONObject.NULL).put("duration", it.duration ?: JSONObject.NULL)
+                .put("error", it.error ?: JSONObject.NULL))
         }
         prefs.edit().putString("messages", m.toString()).putString("outgoing", o.toString())
             .putString("role", role).putString("quick", JSONArray(quick).toString())
@@ -280,7 +302,8 @@ class StaffInbox(private val context: Context, private val tracker: Tracker) {
             messages = (0 until m.length()).map { parse(m.getJSONObject(it)) }
             val o = JSONArray(prefs.getString("outgoing", "[]"))
             outgoing = (0 until o.length()).map { o.getJSONObject(it).let { j -> Outgoing(j.getString("id"), j.getString("kind"), j.getString("text"),
-                j.optString("audio").takeIf { a -> a.isNotEmpty() && a != "null" }, j.optDouble("duration").takeIf { d -> !d.isNaN() }) } }
+                j.optString("audio").takeIf { a -> a.isNotEmpty() && a != "null" }, j.optDouble("duration").takeIf { d -> !d.isNaN() },
+                j.optString("error").takeIf { e -> e.isNotEmpty() && e != "null" }) } }
             role = prefs.getString("role", "") ?: ""
             val q = JSONArray(prefs.getString("quick", "[]"))
             quick = (0 until q.length()).map { q.getString(it) }

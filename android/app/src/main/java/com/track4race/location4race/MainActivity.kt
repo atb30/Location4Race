@@ -638,7 +638,7 @@ class MainActivity : Activity() {
 
     private fun staffSignature(): String {
         val inbox = app.inbox
-        return "${inbox.access}|${inbox.unread}|${inbox.outgoing.size}|${inbox.banner?.id}"
+        return "${inbox.access}|${inbox.unread}|${inbox.outgoing.map { it.id + it.error }}|${inbox.banner?.id}"
     }
 
     /** Aviso del último mensaje y botón «Mensajes» (solo si el reloj es de staff). */
@@ -656,7 +656,8 @@ class MainActivity : Activity() {
         val label = buildString {
             append("💬  Mensajes")
             if (inbox.unread > 0) append("  ·  ${inbox.unread} nuevo${if (inbox.unread > 1) "s" else ""}")
-            if (inbox.outgoing.isNotEmpty()) append("  ·  ⏳")
+            if (inbox.outgoing.any { it.error != null }) append("  ·  ¡No enviado!")
+            else if (inbox.outgoing.isNotEmpty()) append("  ·  ⏳")
         }
         root.addView(text(label, 16f, Color.WHITE, bold = true).apply {
             gravity = Gravity.CENTER
@@ -733,7 +734,7 @@ class MainActivity : Activity() {
 
     private fun renderMessages() {
         val inbox = app.inbox
-        val sig = "msgs|${inbox.messages.map { "${it.id}${it.read}${it.delivered}" }}|${inbox.outgoing.size}|${inbox.playingId}|${inbox.online}|${inbox.quick}"
+        val sig = "msgs|${inbox.messages.map { "${it.id}${it.read}${it.delivered}" }}|${inbox.outgoing.map { it.id + it.error }}|${inbox.playingId}|${inbox.online}|${inbox.quick}"
         if (sig == signature) return
         val atBottom = signature.isEmpty() || scroll.scrollY + scroll.height >= (scroll.getChildAt(0)?.height ?: 0) - dp(40)
         signature = sig
@@ -780,10 +781,20 @@ class MainActivity : Activity() {
             })
         }
         inbox.outgoing.forEach { o ->
-            val bubble = column(padding = 10).apply { background = rounded(NAVY, 14); alpha = 0.6f }
+            val bubble = column(padding = 10).apply { background = rounded(if (o.error != null) RED else NAVY, 14); alpha = if (o.error != null) 1f else 0.6f }
             val label = if (o.kind == "voice") "🔊 Mensaje de voz" + (o.duration?.let { " · ${it.toInt()} s" } ?: "") else o.text
             bubble.addView(text(label, 15f, Color.WHITE, bold = o.kind != "text"))
-            bubble.addView(text("⏳ pendiente", 10f, Color.WHITE))
+            if (o.error != null) {
+                bubble.addView(text("No enviado: ${o.error}", 12f, Color.WHITE, bold = true))
+                val actions = row()
+                actions.addView(text("Reintentar", 14f, Color.WHITE, bold = true).apply {
+                    setPadding(0, dp(8), dp(16), dp(4)); setOnClickListener { inbox.retry(o.id); signature = ""; render() }
+                })
+                actions.addView(text("Borrar", 14f, Color.WHITE, bold = true).apply {
+                    setPadding(0, dp(8), 0, dp(4)); setOnClickListener { inbox.discard(o.id); signature = ""; render() }
+                })
+                bubble.addView(actions)
+            } else bubble.addView(text("⏳ pendiente", 10f, Color.WHITE))
             root.addView(bubble, LinearLayout.LayoutParams(wrap(), wrap()).apply { topMargin = dp(6); gravity = Gravity.END; leftMargin = dp(24) })
         }
 
