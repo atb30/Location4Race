@@ -34,7 +34,7 @@ class StaffInbox(private val context: Context, private val tracker: Tracker) {
         val id: String, val fromStaff: Boolean, val author: String, val kind: String, val text: String,
         val duration: Double?, val createdAt: String, val delivered: Boolean, val read: Boolean,
     )
-    data class Outgoing(val id: String, val kind: String, val text: String)
+    data class Outgoing(val id: String, val kind: String, val text: String, val audioFile: String? = null, val duration: Double? = null)
 
     private val main = Handler(Looper.getMainLooper())
     private val net = Executors.newSingleThreadExecutor()
@@ -80,6 +80,19 @@ class StaffInbox(private val context: Context, private val tracker: Tracker) {
         val body = text.trim().take(500)
         if (body.isEmpty()) return
         outgoing = outgoing + Outgoing(UUID.randomUUID().toString(), kind, body)
+        save()
+        refreshNow()
+    }
+
+    /** Mensaje de voz grabado: se guarda en el dispositivo hasta poder enviarlo. */
+    fun sendVoice(recording: java.io.File, duration: Double) {
+        val dir = java.io.File(context.filesDir, "staff-voice").apply { mkdirs() }
+        val id = UUID.randomUUID().toString()
+        val target = java.io.File(dir, "$id.m4a")
+        if (!recording.renameTo(target)) {
+            runCatching { recording.copyTo(target, overwrite = true); recording.delete() }.onFailure { return }
+        }
+        outgoing = outgoing + Outgoing(id, "voice", "", target.name, duration)
         save()
         refreshNow()
     }
@@ -131,8 +144,18 @@ class StaffInbox(private val context: Context, private val tracker: Tracker) {
             val sent = mutableListOf<String>()
             var reachable = true
             for (item in toSend) {
-                val r = runCatching { post("api/l4r/messages/send", JSONObject().put("device", device).put("kind", item.kind).put("text", item.text)) }.getOrNull()
-                if (r == null || r.first !in 200..299) { reachable = r != null && r.first != 0; break }
+                val payload = JSONObject().put("device", device).put("kind", item.kind).put("text", item.text)
+                val audio = item.audioFile?.let { java.io.File(java.io.File(context.filesDir, "staff-voice"), it) }
+                if (audio != null) {
+                    if (!audio.exists()) { sent += item.id; continue }
+                    payload.put("audio_base64", android.util.Base64.encodeToString(audio.readBytes(), android.util.Base64.NO_WRAP))
+                        .put("audio_mime", "audio/mp4").put("audio_duration", item.duration ?: 0.0)
+                }
+                val r = runCatching { post("api/l4r/messages/send", payload, if (audio != null) 30_000 else 8000) }.getOrNull()
+                // Lo que el servidor rechaza (vacío, formato, demasiado largo) no se reintenta.
+                val rejected = r != null && (r.first == 400 || r.first == 413)
+                if (r == null || (r.first !in 200..299 && !rejected)) { reachable = r != null && r.first != 0; break }
+                audio?.delete()
                 sent += item.id
             }
             val result = if (reachable) runCatching {
@@ -176,12 +199,12 @@ class StaffInbox(private val context: Context, private val tracker: Tracker) {
         read = !o.isNull("read_at") && o.has("read_at"),
     )
 
-    private fun post(path: String, payload: JSONObject): Pair<Int, String> {
+    private fun post(path: String, payload: JSONObject, timeout: Int = 8000): Pair<Int, String> {
         val connection = URL(BuildConfig.API_BASE + path).openConnection() as HttpURLConnection
         return try {
             connection.requestMethod = "POST"
             connection.connectTimeout = 8000
-            connection.readTimeout = 8000
+            connection.readTimeout = timeout
             connection.doOutput = true
             connection.setRequestProperty("Content-Type", "application/json")
             connection.outputStream.use { it.write(payload.toString().toByteArray()) }
@@ -242,7 +265,10 @@ class StaffInbox(private val context: Context, private val tracker: Tracker) {
                 .put("read_at", if (it.read) "1" else JSONObject.NULL))
         }
         val o = JSONArray()
-        outgoing.forEach { o.put(JSONObject().put("id", it.id).put("kind", it.kind).put("text", it.text)) }
+        outgoing.forEach {
+            o.put(JSONObject().put("id", it.id).put("kind", it.kind).put("text", it.text)
+                .put("audio", it.audioFile ?: JSONObject.NULL).put("duration", it.duration ?: JSONObject.NULL))
+        }
         prefs.edit().putString("messages", m.toString()).putString("outgoing", o.toString())
             .putString("role", role).putString("quick", JSONArray(quick).toString())
             .putString("access", access.name).putString("name", memberName).apply()
@@ -253,7 +279,8 @@ class StaffInbox(private val context: Context, private val tracker: Tracker) {
             val m = JSONArray(prefs.getString("messages", "[]"))
             messages = (0 until m.length()).map { parse(m.getJSONObject(it)) }
             val o = JSONArray(prefs.getString("outgoing", "[]"))
-            outgoing = (0 until o.length()).map { o.getJSONObject(it).let { j -> Outgoing(j.getString("id"), j.getString("kind"), j.getString("text")) } }
+            outgoing = (0 until o.length()).map { o.getJSONObject(it).let { j -> Outgoing(j.getString("id"), j.getString("kind"), j.getString("text"),
+                j.optString("audio").takeIf { a -> a.isNotEmpty() && a != "null" }, j.optDouble("duration").takeIf { d -> !d.isNaN() }) } }
             role = prefs.getString("role", "") ?: ""
             val q = JSONArray(prefs.getString("quick", "[]"))
             quick = (0 until q.length()).map { q.getString(it) }

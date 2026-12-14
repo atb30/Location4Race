@@ -53,6 +53,7 @@ class MainActivity : Activity() {
     private val liveValues = mutableMapOf<String, TextView>()
     private lateinit var scroll: ScrollView
     private var copiedUntil = 0L
+    private val voice by lazy { VoiceRecorder(this) }
 
     private val refresher = object : Runnable {
         override fun run() {
@@ -79,6 +80,7 @@ class MainActivity : Activity() {
     }
 
     override fun onPause() {
+        if (voice.isRecording) { voice.cancel(); talkButtons.clear() }
         main.removeCallbacks(refresher)
         if (screen is Screen.Pair) app.sensors.stopScan()
         super.onPause()
@@ -101,6 +103,8 @@ class MainActivity : Activity() {
     }
 
     private fun render() {
+        // Mientras se graba no se redibuja la pantalla (se perdería el dedo sobre el botón).
+        if (voice.isRecording) { updateRecording(); return }
         if (screen is Screen.Messages && !app.inbox.viewing) { app.inbox.viewing = true; app.inbox.markAllRead() }
         if (screen !is Screen.Messages) {
             if (app.tracker.isTracking && screen !is Screen.Race) screen = Screen.Race
@@ -590,6 +594,7 @@ class MainActivity : Activity() {
                 background = rounded(Color.WHITE, 16); setPadding(dp(12), dp(14), dp(12), dp(14))
             }
             root.addView(last, margins(top = 10))
+            root.addView(holdToTalk(large = true), margins(top = 10))
             inbox.quick.chunked(2).forEach { pair ->
                 val r = row()
                 pair.forEach { phrase ->
@@ -661,6 +666,71 @@ class MainActivity : Activity() {
         }, margins(top = 10))
     }
 
+    // ---------------------------------------------------------------- Voz: mantener pulsado para hablar
+
+    private val talkButtons = mutableListOf<TextView>()
+    private var talkCancelling = false
+
+    /** Botón «mantén pulsado para hablar»: al soltar se envía; arrastrando fuera se cancela. */
+    @SuppressLint("ClickableViewAccessibility")
+    private fun holdToTalk(large: Boolean): TextView {
+        val idle = if (large) "🎤  Mantén pulsado para hablar" else "🎤  Mantén para hablar"
+        val button = text(idle, if (large) 16f else 14f, Color.WHITE, bold = true).apply {
+            gravity = Gravity.CENTER
+            background = rounded(if (large) NAVY else RED, 16)
+            minHeight = dp(if (large) 56 else 48)
+            tag = idle
+            contentDescription = "Mantén pulsado para grabar un mensaje de voz"
+        }
+        button.setOnTouchListener { v, event ->
+            when (event.actionMasked) {
+                MotionEvent.ACTION_DOWN -> {
+                    if (checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
+                        requestPermissions(arrayOf(Manifest.permission.RECORD_AUDIO), REQUEST_MIC)
+                        return@setOnTouchListener true
+                    }
+                    talkCancelling = false
+                    if (voice.start()) {
+                        v.performHapticFeedback(android.view.HapticFeedbackConstants.LONG_PRESS)
+                        talkButtons.clear(); talkButtons += button
+                        updateRecording()
+                    }
+                }
+                MotionEvent.ACTION_MOVE -> {
+                    val outside = event.y < -dp(60) || event.y > v.height + dp(60) || event.x < -dp(40) || event.x > v.width + dp(40)
+                    if (outside != talkCancelling) { talkCancelling = outside; updateRecording() }
+                }
+                MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
+                    if (voice.isRecording) {
+                        if (talkCancelling || event.actionMasked == MotionEvent.ACTION_CANCEL) voice.cancel()
+                        else voice.finish()?.let { (file, seconds) ->
+                            v.performHapticFeedback(android.view.HapticFeedbackConstants.CONFIRM)
+                            app.inbox.sendVoice(file, seconds)
+                        }
+                        talkButtons.clear()
+                        talkCancelling = false
+                        signature = ""
+                        render()
+                    }
+                }
+            }
+            true
+        }
+        return button
+    }
+
+    private fun updateRecording() {
+        val button = talkButtons.firstOrNull() ?: return
+        if (!voice.isRecording) { button.text = button.tag as? String; return }
+        val s = voice.seconds
+        if (s >= VoiceRecorder.MAX_SECONDS) {
+            voice.finish()?.let { (file, seconds) -> app.inbox.sendVoice(file, seconds) }
+            talkButtons.clear(); signature = ""; render(); return
+        }
+        button.text = if (talkCancelling) "Suelta para cancelar" else "● Grabando $s s · suelta para enviar"
+        button.background = rounded(if (talkCancelling) MUTED else RED, 16)
+    }
+
     private fun renderMessages() {
         val inbox = app.inbox
         val sig = "msgs|${inbox.messages.map { "${it.id}${it.read}${it.delivered}" }}|${inbox.outgoing.size}|${inbox.playingId}|${inbox.online}|${inbox.quick}"
@@ -711,10 +781,13 @@ class MainActivity : Activity() {
         }
         inbox.outgoing.forEach { o ->
             val bubble = column(padding = 10).apply { background = rounded(NAVY, 14); alpha = 0.6f }
-            bubble.addView(text(o.text, 15f, Color.WHITE, bold = o.kind == "quick"))
+            val label = if (o.kind == "voice") "🔊 Mensaje de voz" + (o.duration?.let { " · ${it.toInt()} s" } ?: "") else o.text
+            bubble.addView(text(label, 15f, Color.WHITE, bold = o.kind != "text"))
             bubble.addView(text("⏳ pendiente", 10f, Color.WHITE))
             root.addView(bubble, LinearLayout.LayoutParams(wrap(), wrap()).apply { topMargin = dp(6); gravity = Gravity.END; leftMargin = dp(24) })
         }
+
+        root.addView(holdToTalk(large = false), margins(top = 14))
 
         // Respuestas rápidas: un toque y se envía.
         root.addView(text("Respuesta rápida", 12f, MUTED, bold = true), margins(top = 14))
@@ -805,6 +878,7 @@ class MainActivity : Activity() {
         super.onRequestPermissionsResult(requestCode, permissions, grantResults)
         when (requestCode) {
             REQUEST_START -> beginTracking()
+            REQUEST_MIC -> { signature = ""; render() }
             REQUEST_SCAN -> { app.sensors.startScan(120_000); signature = ""; render() }
         }
     }
@@ -843,6 +917,7 @@ class MainActivity : Activity() {
         const val EXTRA_MESSAGES = "open-messages"
         private const val REQUEST_START = 1
         private const val REQUEST_SCAN = 2
+        private const val REQUEST_MIC = 3
         private const val NAVY = 0xFF14305E.toInt()
         private const val NAVY_SOFT = 0xFFE4ECF8.toInt()
         private const val GROUND = 0xFFF3F5F9.toInt()
