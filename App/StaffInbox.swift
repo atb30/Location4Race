@@ -34,6 +34,8 @@ final class StaffInbox: ObservableObject {
         /// Mensaje de voz guardado en el teléfono hasta que se pueda enviar.
         var audioFile: String? = nil
         var duration: Double? = nil
+        /// El servidor lo rechazó: se queda a la vista con el motivo para reintentarlo.
+        var error: String? = nil
     }
 
     private struct Inbox: Decodable {
@@ -137,6 +139,21 @@ final class StaffInbox: ObservableObject {
         Task { await flushOutgoing(); await sync() }
     }
 
+    /// Vuelve a intentar un mensaje que el servidor rechazó.
+    func retry(_ id: String) {
+        guard let i = outgoing.firstIndex(where: { $0.id == id }) else { return }
+        outgoing[i].error = nil
+        save()
+        Task { await flushOutgoing(); await sync() }
+    }
+
+    func discard(_ id: String) {
+        guard let item = outgoing.first(where: { $0.id == id }) else { return }
+        if let file = item.audioFile { try? FileManager.default.removeItem(at: Self.voiceDir.appendingPathComponent(file)) }
+        outgoing.removeAll { $0.id == id }
+        save()
+    }
+
     static var voiceDir: URL {
         FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0].appendingPathComponent("staff-voice", isDirectory: true)
     }
@@ -156,22 +173,26 @@ final class StaffInbox: ObservableObject {
     private func flushOutgoing() async {
         let id = deviceID()
         guard id.hasPrefix("L4R-") else { return }
-        for item in outgoing {
+        for item in outgoing where item.error == nil {
             do {
                 var payload: [String: Any] = ["device": id, "kind": item.kind, "text": item.text]
                 var audioURL: URL?
                 if let file = item.audioFile {
                     let url = Self.voiceDir.appendingPathComponent(file)
-                    guard let data = try? Data(contentsOf: url) else { outgoing.removeAll { $0.id == item.id }; save(); continue }
+                    guard let data = try? Data(contentsOf: url) else { markFailed(item.id, "No se encuentra la grabación"); continue }
                     payload["audio_base64"] = data.base64EncodedString()
                     payload["audio_mime"] = "audio/mp4"
                     payload["audio_duration"] = item.duration ?? 0
                     audioURL = url
                 }
-                let (_, status) = try await post("api/l4r/messages/send", payload)
-                // Un mensaje que el servidor rechaza (vacío, formato, demasiado largo) no se reintenta.
-                let rejected = [400, 413].contains(status)
-                guard (200..<300).contains(status) || rejected else { online = status != 0; return }
+                let (body, status) = try await post("api/l4r/messages/send", payload)
+                // Rechazado por el servidor: no se borra; queda a la vista con el motivo.
+                if [400, 403, 413].contains(status) {
+                    let reason = (try? JSONSerialization.jsonObject(with: body) as? [String: Any])?["error"] as? String
+                    markFailed(item.id, reason ?? (status == 413 ? "El servidor no admite audios tan grandes" : "El servidor lo ha rechazado (\(status))"))
+                    continue
+                }
+                guard (200..<300).contains(status) else { online = status != 0; return }
                 outgoing.removeAll { $0.id == item.id }
                 if let audioURL { try? FileManager.default.removeItem(at: audioURL) }
                 save()
@@ -180,6 +201,12 @@ final class StaffInbox: ObservableObject {
                 return
             }
         }
+    }
+
+    private func markFailed(_ id: String, _ reason: String) {
+        guard let i = outgoing.firstIndex(where: { $0.id == id }) else { return }
+        outgoing[i].error = reason
+        save()
     }
 
     private func sync() async {

@@ -125,10 +125,19 @@ struct StaffMessagesView: View {
                 } else {
                     Text(item.text).font(.system(size: 17, weight: item.kind == "quick" ? .bold : .regular))
                 }
-                Label("Pendiente de enviar", systemImage: "clock").font(.caption2).opacity(0.8)
+                if let error = item.error {
+                    Text("No enviado: \(error)").font(.caption.weight(.bold)).foregroundColor(Color(red: 1, green: 0.85, blue: 0.85))
+                    HStack(spacing: 14) {
+                        Button("Reintentar") { inbox.retry(item.id) }
+                        Button("Borrar") { inbox.discard(item.id) }
+                    }
+                    .font(.caption.weight(.heavy)).foregroundColor(.white)
+                } else {
+                    Label("Pendiente de enviar", systemImage: "clock").font(.caption2).opacity(0.8)
+                }
             }
             .padding(.horizontal, 14).padding(.vertical, 10).foregroundColor(.white)
-            .background(RoundedRectangle(cornerRadius: 18).fill(Color.l4rNavy.opacity(0.55)))
+            .background(RoundedRectangle(cornerRadius: 18).fill(item.error == nil ? Color.l4rNavy.opacity(0.55) : Color.l4rRed))
         }
     }
 }
@@ -176,7 +185,12 @@ struct StaffMessagesButton: View {
                     Text("\(inbox.unreadCount)").font(.system(size: 15, weight: .heavy)).foregroundColor(.l4rRed)
                         .padding(.horizontal, 9).padding(.vertical, 3).background(Capsule().fill(Color.white))
                 }
-                if !inbox.outgoing.isEmpty { Image(systemName: "clock").font(.system(size: 14, weight: .bold)) }
+                if inbox.outgoing.contains(where: { $0.error != nil }) {
+                    Text("No enviado").font(.system(size: 13, weight: .heavy)).foregroundColor(.l4rRed)
+                        .padding(.horizontal, 8).padding(.vertical, 3).background(Capsule().fill(Color.white))
+                } else if !inbox.outgoing.isEmpty {
+                    Image(systemName: "clock").font(.system(size: 14, weight: .bold))
+                }
             }
             .foregroundColor(.white)
             .padding(.horizontal, 18).padding(.vertical, 16)
