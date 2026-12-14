@@ -45,7 +45,11 @@ class StaffInbox(private val context: Context, private val tracker: Tracker) {
     private val pendingRead = mutableSetOf<String>()
     private var player: MediaPlayer? = null
 
-    var isStaff: Boolean? = null; private set
+    /** Qué es este dispositivo para Track4Race: decide qué pantallas ve. */
+    enum class Access { UNKNOWN, PENDING, RIDER, STAFF }
+
+    var access = Access.UNKNOWN; private set
+    var memberName = ""; private set
     var role = ""; private set
     var quick: List<String> = emptyList(); private set
     var messages: List<Message> = emptyList(); private set
@@ -63,7 +67,8 @@ class StaffInbox(private val context: Context, private val tracker: Tracker) {
 
     fun tick() {
         val now = SystemClock.elapsedRealtime()
-        val interval = if (isStaff == false) 120_000 else 4_000
+        // Sin alta se pregunta a menudo para cambiar de pantalla en cuanto lo registran.
+        val interval = if (access == Access.RIDER) 60_000 else 4_000
         if (inFlight || (lastSync != 0L && now - lastSync < interval)) return
         lastSync = now
         sync()
@@ -138,13 +143,14 @@ class StaffInbox(private val context: Context, private val tracker: Tracker) {
                 if (sent.isNotEmpty()) { outgoing = outgoing.filter { it.id !in sent }; save() }
                 if (result == null) { online = false; return@post }
                 val (status, body) = result
-                if (status == 404) { isStaff = false; online = true; return@post }
+                if (status == 404) { access = Access.PENDING; memberName = ""; online = true; messages = emptyList(); save(); return@post }
                 if (status !in 200..299) { online = false; return@post }
                 online = true
                 pendingRead -= read.toSet()
                 val json = runCatching { JSONObject(body) }.getOrNull() ?: return@post
-                isStaff = json.optBoolean("staff")
-                if (isStaff != true) { messages = emptyList(); save(); return@post }
+                access = if (json.optBoolean("staff")) Access.STAFF else Access.RIDER
+                memberName = json.optString("name")
+                if (access != Access.STAFF) { messages = emptyList(); save(); return@post }
                 role = json.optString("role")
                 quick = json.optJSONArray("quick")?.let { a -> (0 until a.length()).map { a.getString(it) } } ?: emptyList()
                 val list = json.optJSONArray("messages") ?: JSONArray()
@@ -239,7 +245,7 @@ class StaffInbox(private val context: Context, private val tracker: Tracker) {
         outgoing.forEach { o.put(JSONObject().put("id", it.id).put("kind", it.kind).put("text", it.text)) }
         prefs.edit().putString("messages", m.toString()).putString("outgoing", o.toString())
             .putString("role", role).putString("quick", JSONArray(quick).toString())
-            .putInt("staff", when (isStaff) { true -> 1; false -> 0; null -> -1 }).apply()
+            .putString("access", access.name).putString("name", memberName).apply()
     }
 
     private fun load() {
@@ -251,7 +257,8 @@ class StaffInbox(private val context: Context, private val tracker: Tracker) {
             role = prefs.getString("role", "") ?: ""
             val q = JSONArray(prefs.getString("quick", "[]"))
             quick = (0 until q.length()).map { q.getString(it) }
-            isStaff = when (prefs.getInt("staff", -1)) { 1 -> true; 0 -> false; else -> null }
+            access = runCatching { Access.valueOf(prefs.getString("access", "UNKNOWN")!!) }.getOrDefault(Access.UNKNOWN)
+            memberName = prefs.getString("name", "") ?: ""
         }
     }
 

@@ -106,11 +106,18 @@ class MainActivity : Activity() {
             if (app.tracker.isTracking && screen !is Screen.Race) screen = Screen.Race
             if (!app.tracker.isTracking && screen is Screen.Race) screen = Screen.Home
         }
+        val access = app.inbox.access
+        val staff = access == StaffInbox.Access.STAFF
+        val pending = access == StaffInbox.Access.PENDING || access == StaffInbox.Access.UNKNOWN
         when (val s = screen) {
             Screen.Messages -> renderMessages()
-            Screen.Home -> renderHome()
+            Screen.Home -> when {
+                staff -> renderStaffHome()
+                pending -> renderPending()
+                else -> renderHome()
+            }
             is Screen.Pair -> renderPair(s.kind)
-            Screen.Race -> renderRace()
+            Screen.Race -> if (staff) renderStaffRace() else renderRace()
         }
     }
 
@@ -469,17 +476,170 @@ class MainActivity : Activity() {
         scroll.addView(root)
     }
 
+    // ---------------------------------------------------------------- Sin dar de alta
+
+    /** Solo el identificador, para copiarlo o enviarlo; cambia solo al darlo de alta. */
+    private fun renderPending() {
+        val inbox = app.inbox
+        val copied = System.currentTimeMillis() < copiedUntil
+        val sig = "pending|${inbox.online}|$copied|${app.tracker.deviceId}"
+        if (sig == signature) return
+        signature = sig
+        val root = column(padding = 16).apply { gravity = Gravity.CENTER_HORIZONTAL }
+        root.addView(text("Location4Race", 20f, INK, bold = true).apply { gravity = Gravity.CENTER }, margins(top = 8))
+        root.addView(text("Pendiente de alta", 15f, AMBER, bold = true).apply { gravity = Gravity.CENTER }, margins(top = 4))
+        val id = app.tracker.deviceId
+        val card = column(padding = 14).apply { background = rounded(Color.WHITE, 18, stroke = LINE); gravity = Gravity.CENTER_HORIZONTAL }
+        card.addView(text("Tu identificador", 12f, MUTED, bold = true).apply { gravity = Gravity.CENTER })
+        card.addView(text(id, 16f, NAVY, bold = true).apply {
+            typeface = Typeface.MONOSPACE; gravity = Gravity.CENTER; setTextIsSelectable(true); setPadding(0, dp(6), 0, dp(6))
+        }, margins())
+        card.addView(text(if (copied) "✓  Copiado" else "Copiar", 16f, Color.WHITE, bold = true).apply {
+            gravity = Gravity.CENTER; background = rounded(NAVY, 14); minHeight = dp(48)
+            setOnClickListener {
+                (getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager).setPrimaryClip(ClipData.newPlainText("ID", id))
+                performHapticFeedback(android.view.HapticFeedbackConstants.CONFIRM)
+                copiedUntil = System.currentTimeMillis() + 1500
+                render()
+            }
+        }, margins(top = 6))
+        card.addView(text("Enviar", 16f, NAVY, bold = true).apply {
+            gravity = Gravity.CENTER; background = rounded(Color.WHITE, 14, stroke = LINE); minHeight = dp(48)
+            setOnClickListener {
+                val send = Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, "Identificador de Location4Race: $id")
+                runCatching { startActivity(Intent.createChooser(send, "Enviar identificador")) }
+            }
+        }, margins(top = 8))
+        root.addView(card, margins(top = 14))
+        root.addView(text("Entrega este identificador al administrador del equipo para que te dé de alta en Track4Race como corredor/a o como staff.", 13f, MUTED).apply { gravity = Gravity.CENTER }, margins(top = 14))
+        root.addView(text(if (inbox.online) "Comprobando… cambiará sola al darte de alta" else "Sin conexión: se comprobará al recuperarla", 12f, MUTED).apply { gravity = Gravity.CENTER }, margins(top = 10))
+        scroll.removeAllViews()
+        scroll.addView(root)
+    }
+
+    // ---------------------------------------------------------------- Staff: antes de salir y en carrera
+
+    private fun lastDirectorMessage(large: Boolean): View? {
+        val inbox = app.inbox
+        val m = inbox.messages.lastOrNull { !it.fromStaff } ?: return null
+        val card = column(padding = 12).apply { background = rounded(Color.WHITE, 16, stroke = if (m.read) LINE else RED) }
+        card.addView(text(m.author.ifEmpty { "Dirección" }, 11f, MUTED, bold = true))
+        if (m.text.isNotEmpty()) card.addView(text(m.text, if (large) 22f else 16f, INK, bold = true))
+        if (m.kind == "voice") {
+            val playing = inbox.playingId == m.id
+            card.addView(text(if (playing) "■  Parar" else "▶  Escuchar mensaje de voz", 15f, RED, bold = true).apply {
+                setPadding(0, dp(6), 0, dp(2))
+                setOnClickListener { inbox.togglePlay(m); signature = ""; render() }
+            })
+        }
+        return card
+    }
+
+    private fun renderStaffHome() {
+        val inbox = app.inbox
+        val gps = app.tracker.hasLocationPermission() && app.tracker.isGpsEnabled
+        val sig = "staffhome|${staffSignature()}|${inbox.memberName}|${inbox.role}|${inbox.messages.lastOrNull()?.id}|${inbox.playingId}|${inbox.online}|$gps|${app.tracker.message}"
+        if (sig == signature) return
+        signature = sig
+        val root = column(padding = 14)
+        val header = row().apply { gravity = Gravity.CENTER_VERTICAL }
+        header.addView(text("Location4Race", 17f, INK, bold = true), LinearLayout.LayoutParams(0, wrap(), 1f))
+        header.addView(text("STAFF", 12f, Color.WHITE, bold = true).apply { background = rounded(RED, 99); setPadding(dp(10), dp(4), dp(10), dp(4)) })
+        root.addView(header)
+        val who = column(padding = 12).apply { background = rounded(Color.WHITE, 16, stroke = LINE) }
+        who.addView(text(inbox.memberName.ifEmpty { "Miembro del staff" }, 18f, INK, bold = true))
+        if (inbox.role.isNotEmpty()) who.addView(text(inbox.role, 13f, MUTED))
+        root.addView(who, margins(top = 10))
+        addStaffEntry(root)
+        if (inbox.banner == null) lastDirectorMessage(false)?.let { root.addView(it, margins(top = 10)) }
+        val checks = column(padding = 12).apply { background = rounded(NAVY, 16) }
+        checks.addView(text((if (gps) "✓" else "!") + "  GPS", 14f, Color.WHITE))
+        checks.addView(text((if (inbox.online) "✓  Conectado con Track4Race" else "!  Sin cobertura"), 14f, Color.WHITE).apply { setPadding(0, dp(4), 0, 0) })
+        if (!app.tracker.isGpsEnabled && app.tracker.hasLocationPermission()) {
+            checks.setOnClickListener { startActivity(Intent(Settings.ACTION_LOCATION_SOURCE_SETTINGS)) }
+        }
+        root.addView(checks, margins(top = 10))
+        root.addView(text("▶  Iniciar seguimiento", 17f, Color.WHITE, bold = true).apply {
+            gravity = Gravity.CENTER; background = rounded(NAVY, 16); minHeight = dp(56)
+            setOnClickListener { startPressed() }
+        }, margins(top = 14))
+        root.addView(text("Al iniciarlo, la dirección te ve en el mapa de Track4Race.", 12f, MUTED).apply { gravity = Gravity.CENTER }, margins(top = 6))
+        scroll.removeAllViews()
+        scroll.addView(root)
+    }
+
+    private lateinit var staffClock: TextView
+    private lateinit var staffSent: TextView
+
+    private fun renderStaffRace() {
+        val inbox = app.inbox
+        val sig = "staffrace|${staffSignature()}|${inbox.messages.lastOrNull()?.id}|${inbox.messages.lastOrNull()?.read}|${inbox.playingId}|${inbox.online}|${inbox.quick}"
+        if (sig != signature) {
+            signature = sig
+            val y = scroll.scrollY
+            val root = column(padding = 12)
+            val top = row().apply { gravity = Gravity.CENTER_VERTICAL }
+            top.addView(text("● EN DIRECTO", 13f, GREEN, bold = true).apply {
+                background = rounded(GREEN_SOFT, 99); setPadding(dp(10), dp(5), dp(10), dp(5))
+            })
+            top.addView(View(this), LinearLayout.LayoutParams(0, 1, 1f))
+            staffClock = text("0:00:00", 18f, INK, bold = true)
+            top.addView(staffClock)
+            root.addView(top)
+            val last = lastDirectorMessage(true) ?: text("Aquí verás lo que te escriba la dirección.", 13f, MUTED).apply {
+                background = rounded(Color.WHITE, 16); setPadding(dp(12), dp(14), dp(12), dp(14))
+            }
+            root.addView(last, margins(top = 10))
+            inbox.quick.chunked(2).forEach { pair ->
+                val r = row()
+                pair.forEach { phrase ->
+                    r.addView(text(phrase, 14f, Color.WHITE, bold = true).apply {
+                        gravity = Gravity.CENTER; background = rounded(RED, 14); minHeight = dp(46); setPadding(dp(6), dp(4), dp(6), dp(4))
+                        setOnClickListener {
+                            performHapticFeedback(android.view.HapticFeedbackConstants.CONFIRM)
+                            inbox.send(phrase, "quick"); signature = ""; render()
+                        }
+                    }, LinearLayout.LayoutParams(0, wrap(), 1f).apply { if (r.childCount > 0) leftMargin = dp(6) })
+                }
+                if (pair.size == 1) r.addView(View(this), LinearLayout.LayoutParams(0, 1, 1f).apply { leftMargin = dp(6) })
+                root.addView(r, margins(top = 6))
+            }
+            val entry = column()
+            addStaffEntry(entry)
+            root.addView(entry)
+            val status = row().apply { background = rounded(Color.WHITE, 14, stroke = LINE); setPadding(dp(12), dp(10), dp(12), dp(10)) }
+            status.addView(text("Posición enviada", 13f, INK), LinearLayout.LayoutParams(0, wrap(), 1f))
+            staffSent = text("", 13f, GREEN, bold = true)
+            status.addView(staffSent)
+            root.addView(status, margins(top = 10))
+            root.addView(HoldToStop(this) { app.stopTracking(); show(Screen.Home) }, LinearLayout.LayoutParams(match(), dp(56)).apply { topMargin = dp(12) })
+            scroll.removeAllViews()
+            scroll.addView(root)
+            scroll.post { scroll.scrollTo(0, y) }
+        }
+        val now = System.currentTimeMillis()
+        val start = app.tracker.session * 1000
+        val s = if (start > 0) maxOf(0L, (now - start) / 1000) else 0L
+        staffClock.text = String.format("%d:%02d:%02d", s / 3600, (s % 3600) / 60, s % 60)
+        val lastSent = app.tracker.lastReportAt
+        staffSent.text = if (lastSent == null) "Buscando GPS…" else {
+            val ago = (now - lastSent) / 1000
+            if (ago < 60) "hace $ago s" else "hace ${ago / 60} min"
+        }
+        staffSent.setTextColor(if (lastSent != null && now - lastSent <= 15_000) GREEN else AMBER)
+    }
+
     // ---------------------------------------------------------------- Staff: mensajes con la dirección
 
     private fun staffSignature(): String {
         val inbox = app.inbox
-        return "${inbox.isStaff}|${inbox.unread}|${inbox.outgoing.size}|${inbox.banner?.id}"
+        return "${inbox.access}|${inbox.unread}|${inbox.outgoing.size}|${inbox.banner?.id}"
     }
 
     /** Aviso del último mensaje y botón «Mensajes» (solo si el reloj es de staff). */
     private fun addStaffEntry(root: LinearLayout) {
         val inbox = app.inbox
-        if (inbox.isStaff != true) return
+        if (inbox.access != StaffInbox.Access.STAFF) return
         inbox.banner?.let { message ->
             val card = column(padding = 12).apply { background = rounded(Color.WHITE, 16, stroke = RED) }
             card.addView(text(message.author.ifEmpty { "Dirección" }, 12f, MUTED, bold = true))
