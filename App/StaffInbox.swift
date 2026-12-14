@@ -40,8 +40,16 @@ final class StaffInbox: ObservableObject {
         let messages: [Message]
     }
 
-    /// nil hasta saberlo; true si Track4Race tiene este dispositivo como staff.
-    @Published private(set) var isStaff: Bool?
+    /// Qué es este dispositivo para Track4Race: decide qué pantallas ve.
+    enum Access: String, Codable {
+        case unknown   // aún no se ha podido preguntar
+        case pending   // no está dado de alta: solo se muestra su identificador
+        case rider     // corredor/a
+        case staff     // miembro del staff
+    }
+
+    @Published private(set) var access: Access = .unknown
+    @Published private(set) var memberName = ""
     @Published private(set) var role = ""
     @Published private(set) var quick: [String] = []
     @Published private(set) var messages: [Message] = []
@@ -73,7 +81,9 @@ final class StaffInbox: ObservableObject {
     /// Llamar a menudo: cada 4 s si es staff, cada 2 min si aún no lo es.
     func tick() {
         let now = ProcessInfo.processInfo.systemUptime
-        let interval: TimeInterval = isStaff == false ? 120 : 4
+        // Sin dar de alta se pregunta a menudo para cambiar de pantalla en cuanto
+        // el administrador lo registra; un corredor, de vez en cuando por si pasa a staff.
+        let interval: TimeInterval = access == .rider ? 60 : 4
         if let lastSync, now - lastSync < interval { return }
         lastSync = now
         Task { await sync() }
@@ -148,14 +158,16 @@ final class StaffInbox: ObservableObject {
         let read = Array(pendingRead)
         do {
             let (data, status) = try await post("api/l4r/messages", ["device": id, "delivered": undelivered, "read": read])
-            guard (200..<300).contains(status) else { online = status != 0; if status == 404 { isStaff = false }; return }
+            if status == 404 { online = true; access = .pending; memberName = ""; messages = []; save(); return }
+            guard (200..<300).contains(status) else { online = status != 0; return }
             online = true
             let inbox = try JSONDecoder().decode(Inbox.self, from: data)
             pendingRead.subtract(read)
-            let wasStaff = isStaff
-            isStaff = inbox.staff
+            let wasStaff = access == .staff
+            access = inbox.staff ? .staff : .rider
+            memberName = inbox.name ?? ""
             guard inbox.staff else { messages = []; save(); return }
-            if wasStaff != true { requestNotificationPermission() }
+            if !wasStaff { requestNotificationPermission() }
             role = inbox.role ?? ""
             quick = inbox.quick ?? []
             let newKey = inbox.race_key ?? ""
@@ -197,16 +209,16 @@ final class StaffInbox: ObservableObject {
 
     // MARK: - Guardado en el teléfono (sin cobertura)
 
-    private struct Saved: Codable { var messages: [Message]; var outgoing: [Outgoing]; var isStaff: Bool?; var role: String; var quick: [String] }
+    private struct Saved: Codable { var messages: [Message]; var outgoing: [Outgoing]; var access: Access?; var name: String?; var role: String; var quick: [String] }
 
     private func save() {
-        let saved = Saved(messages: Array(messages.suffix(500)), outgoing: outgoing, isStaff: isStaff, role: role, quick: quick)
+        let saved = Saved(messages: Array(messages.suffix(500)), outgoing: outgoing, access: access, name: memberName, role: role, quick: quick)
         if let data = try? JSONEncoder().encode(saved) { UserDefaults.standard.set(data, forKey: storeKey) }
     }
 
     private func load() {
         guard let data = UserDefaults.standard.data(forKey: storeKey), let saved = try? JSONDecoder().decode(Saved.self, from: data) else { return }
-        messages = saved.messages; outgoing = saved.outgoing; isStaff = saved.isStaff; role = saved.role; quick = saved.quick
+        messages = saved.messages; outgoing = saved.outgoing; access = saved.access ?? .unknown; memberName = saved.name ?? ""; role = saved.role; quick = saved.quick
     }
 }
 

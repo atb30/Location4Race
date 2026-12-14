@@ -27,41 +27,45 @@ struct ContentView: View {
     @EnvironmentObject private var tracking: TrackingModel
 
     var body: some View {
-        StaffAwareContent(inbox: tracking.inbox) {
-            if tracking.isTracking {
-                RaceView(sensors: tracking.sensors)
-            } else {
-                HomeView(sensors: tracking.sensors, remote: tracking.remote)
-            }
-        }
-        .preferredColorScheme(.light)
+        RoleContent(inbox: tracking.inbox).preferredColorScheme(.light)
     }
 }
 
-/// Para el staff: botón «Mensajes» arriba, aviso cuando escribe la dirección
-/// y la conversación de la carrera.
-struct StaffAwareContent<Content: View>: View {
+/// Cada dispositivo ve lo suyo: solo su identificador hasta que lo dan de alta,
+/// y después las pantallas de corredor/a o de staff.
+struct RoleContent: View {
+    @EnvironmentObject private var tracking: TrackingModel
     @ObservedObject var inbox: StaffInbox
-    @ViewBuilder var content: () -> Content
     @State private var showMessages = false
 
     var body: some View {
-        content()
-            .safeAreaInset(edge: .top) {
-                if inbox.isStaff == true {
-                    StaffMessagesButton(inbox: inbox) { showMessages = true }
-                        .padding(.horizontal, 16).padding(.top, 6).padding(.bottom, 4)
-                        .background(Color.l4rGround)
+        Group {
+            if inbox.access == .staff {
+                if tracking.isTracking {
+                    StaffRaceView(inbox: inbox) { showMessages = true }
+                } else {
+                    StaffHomeView(inbox: inbox) { showMessages = true }
                 }
-            }
-            .overlay(alignment: .top) {
-                if let message = inbox.banner, !showMessages {
-                    StaffMessageBanner(message: message, open: { showMessages = true }, dismiss: { inbox.banner = nil })
-                        .padding(.top, 8)
-                        .transition(.move(edge: .top).combined(with: .opacity))
+            } else if tracking.isTracking || inbox.access == .rider {
+                if tracking.isTracking {
+                    RaceView(sensors: tracking.sensors)
+                } else {
+                    HomeView(sensors: tracking.sensors, remote: tracking.remote)
                 }
+            } else {
+                PendingView(inbox: inbox)
             }
-            .animation(.spring(), value: inbox.banner?.id)
-            .sheet(isPresented: $showMessages) { StaffMessagesView(inbox: inbox) }
+        }
+        .overlay(alignment: .top) {
+            // En carrera el último mensaje ya ocupa la pantalla; antes de salir, aviso arriba.
+            if inbox.access == .staff, !tracking.isTracking, !showMessages, let message = inbox.banner {
+                StaffMessageBanner(message: message, open: { showMessages = true }, dismiss: { inbox.banner = nil })
+                    .padding(.top, 8)
+                    .transition(.move(edge: .top).combined(with: .opacity))
+            }
+        }
+        .animation(.spring(), value: inbox.banner?.id)
+        .animation(.easeInOut, value: inbox.access)
+        .sheet(isPresented: $showMessages) { StaffMessagesView(inbox: inbox) }
     }
 }
