@@ -15,6 +15,8 @@ final class TrackingModel: NSObject, ObservableObject, CLLocationManagerDelegate
     @Published private(set) var pendingCount = 0
     let sensors = CyclingSensors()
     private(set) var remote: RemoteSensorControl!
+    /// Mensajes con la dirección del equipo, si este dispositivo es de staff.
+    private(set) var inbox: StaffInbox!
 
     private let locationManager = CLLocationManager()
     private let endpoint: URL?
@@ -64,6 +66,7 @@ final class TrackingModel: NSObject, ObservableObject, CLLocationManagerDelegate
             deviceID: { [weak self] in self?.deviceID ?? "" },
             isTracking: { [weak self] in self?.isTracking ?? false }
         )
+        inbox = StaffInbox(deviceID: { [weak self] in self?.deviceID ?? "" })
         locationManager.delegate = self
         locationManager.desiredAccuracy = kCLLocationAccuracyBestForNavigation
         locationManager.distanceFilter = kCLDistanceFilterNone
@@ -167,6 +170,7 @@ final class TrackingModel: NSObject, ObservableObject, CLLocationManagerDelegate
         // Con la app en segundo plano, cada posición es la ocasión de recoger
         // las órdenes de sensores que haya dejado Track4Race.
         remote.tick()
+        inbox.tick()
         guard isTracking, let location = locations.last, location.horizontalAccuracy >= 0,
               (-1...8).contains(now.timeIntervalSince(location.timestamp)) else { return }
         if location.speed >= 0 {
