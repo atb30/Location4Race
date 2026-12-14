@@ -24,6 +24,8 @@ import android.provider.Settings
 import android.view.Gravity
 import android.view.MotionEvent
 import android.view.View
+import android.view.inputmethod.EditorInfo
+import android.widget.EditText
 import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.TextView
@@ -41,6 +43,7 @@ class MainActivity : Activity() {
         object Home : Screen()
         data class Pair(val kind: Kind) : Screen()
         object Race : Screen()
+        object Messages : Screen()
     }
 
     private val app get() = application as L4RApp
@@ -62,6 +65,12 @@ class MainActivity : Activity() {
         super.onCreate(savedInstanceState)
         scroll = ScrollView(this).apply { setBackgroundColor(GROUND); isFillViewport = true }
         setContentView(scroll)
+        if (intent?.getBooleanExtra(EXTRA_MESSAGES, false) == true) screen = Screen.Messages
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        if (intent.getBooleanExtra(EXTRA_MESSAGES, false)) show(Screen.Messages)
     }
 
     override fun onResume() {
@@ -77,11 +86,14 @@ class MainActivity : Activity() {
 
     @Deprecated("Navegación hacia atrás")
     override fun onBackPressed() {
-        if (screen is Screen.Pair) show(Screen.Home) else @Suppress("DEPRECATION") super.onBackPressed()
+        if (screen is Screen.Pair || screen is Screen.Messages) show(if (app.tracker.isTracking) Screen.Race else Screen.Home)
+        else @Suppress("DEPRECATION") super.onBackPressed()
     }
 
     private fun show(next: Screen) {
         if (screen is Screen.Pair && next !is Screen.Pair) app.sensors.stopScan()
+        if (screen is Screen.Messages && next !is Screen.Messages) { app.inbox.viewing = false; app.inbox.stopPlaying() }
+        if (next is Screen.Messages) { app.inbox.viewing = true; app.inbox.markAllRead(); app.inbox.clearNotification() }
         screen = next
         signature = ""
         scroll.scrollTo(0, 0)
@@ -89,9 +101,13 @@ class MainActivity : Activity() {
     }
 
     private fun render() {
-        if (app.tracker.isTracking && screen !is Screen.Race) screen = Screen.Race
-        if (!app.tracker.isTracking && screen is Screen.Race) screen = Screen.Home
+        if (screen is Screen.Messages && !app.inbox.viewing) { app.inbox.viewing = true; app.inbox.markAllRead() }
+        if (screen !is Screen.Messages) {
+            if (app.tracker.isTracking && screen !is Screen.Race) screen = Screen.Race
+            if (!app.tracker.isTracking && screen is Screen.Race) screen = Screen.Home
+        }
         when (val s = screen) {
+            Screen.Messages -> renderMessages()
             Screen.Home -> renderHome()
             is Screen.Pair -> renderPair(s.kind)
             Screen.Race -> renderRace()
@@ -134,7 +150,7 @@ class MainActivity : Activity() {
     private fun renderHome() {
         val slots = Kind.values().map { slot(it) }
         val list = checks()
-        val sig = "home|$slots|$list|${app.tracker.message}|${app.tracker.pendingCount}|${System.currentTimeMillis() < copiedUntil}"
+        val sig = "home|${staffSignature()}|$slots|$list|${app.tracker.message}|${app.tracker.pendingCount}|${System.currentTimeMillis() < copiedUntil}"
         if (sig == signature) { updateLive(); return }
         signature = sig
         liveValues.clear()
@@ -157,6 +173,7 @@ class MainActivity : Activity() {
         }
         header.addView(chip)
         root.addView(header)
+        addStaffEntry(root)
 
         // Lista de comprobación
         val done = list.count { it.second == true }
@@ -357,6 +374,8 @@ class MainActivity : Activity() {
 
     private var raceBuilt = false
     private lateinit var raceClock: TextView
+    private lateinit var raceStaff: LinearLayout
+    private var raceStaffSig = ""
     private lateinit var racePower: TextView
     private lateinit var raceHeart: TextView
     private lateinit var raceCadence: TextView
@@ -369,6 +388,8 @@ class MainActivity : Activity() {
             signature = "race"
             buildRace()
         }
+        val staffSig = staffSignature()
+        if (staffSig != raceStaffSig) { raceStaffSig = staffSig; raceStaff.removeAllViews(); addStaffEntry(raceStaff) }
         val now = System.currentTimeMillis()
         val start = app.tracker.session * 1000
         val s = if (start > 0) maxOf(0L, (now - start) / 1000) else 0L
@@ -402,6 +423,9 @@ class MainActivity : Activity() {
         raceClock = text("0:00:00", 20f, INK, bold = true)
         top.addView(raceClock)
         root.addView(top)
+        raceStaff = column()
+        root.addView(raceStaff, margins())
+        raceStaffSig = ""
 
         val powerCard = column(padding = 14).apply { background = rounded(NAVY, 20) }
         powerCard.addView(text("Potencia (W)", 13f, 0xFFC9D6EC.toInt(), bold = true))
@@ -443,6 +467,130 @@ class MainActivity : Activity() {
         root.addView(HoldToStop(this) { app.stopTracking(); show(Screen.Home) }, LinearLayout.LayoutParams(match(), dp(56)).apply { topMargin = dp(12) })
         scroll.removeAllViews()
         scroll.addView(root)
+    }
+
+    // ---------------------------------------------------------------- Staff: mensajes con la dirección
+
+    private fun staffSignature(): String {
+        val inbox = app.inbox
+        return "${inbox.isStaff}|${inbox.unread}|${inbox.outgoing.size}|${inbox.banner?.id}"
+    }
+
+    /** Aviso del último mensaje y botón «Mensajes» (solo si el reloj es de staff). */
+    private fun addStaffEntry(root: LinearLayout) {
+        val inbox = app.inbox
+        if (inbox.isStaff != true) return
+        inbox.banner?.let { message ->
+            val card = column(padding = 12).apply { background = rounded(Color.WHITE, 16, stroke = RED) }
+            card.addView(text(message.author.ifEmpty { "Dirección" }, 12f, MUTED, bold = true))
+            card.addView(text(if (message.kind == "voice" && message.text.isEmpty()) "🔊 Mensaje de voz" else message.text, 17f, INK, bold = true))
+            card.addView(text("Toca para abrir y responder", 12f, RED, bold = true).apply { setPadding(0, dp(4), 0, 0) })
+            card.setOnClickListener { show(Screen.Messages) }
+            root.addView(card, margins(top = 10))
+        }
+        val label = buildString {
+            append("💬  Mensajes")
+            if (inbox.unread > 0) append("  ·  ${inbox.unread} nuevo${if (inbox.unread > 1) "s" else ""}")
+            if (inbox.outgoing.isNotEmpty()) append("  ·  ⏳")
+        }
+        root.addView(text(label, 16f, Color.WHITE, bold = true).apply {
+            gravity = Gravity.CENTER
+            background = rounded(RED, 16)
+            minHeight = dp(52)
+            setOnClickListener { show(Screen.Messages) }
+        }, margins(top = 10))
+    }
+
+    private fun renderMessages() {
+        val inbox = app.inbox
+        val sig = "msgs|${inbox.messages.map { "${it.id}${it.read}${it.delivered}" }}|${inbox.outgoing.size}|${inbox.playingId}|${inbox.online}|${inbox.quick}"
+        if (sig == signature) return
+        val atBottom = signature.isEmpty() || scroll.scrollY + scroll.height >= (scroll.getChildAt(0)?.height ?: 0) - dp(40)
+        signature = sig
+        val root = column(padding = 12)
+        val header = row().apply { gravity = Gravity.CENTER_VERTICAL }
+        header.addView(text("‹ Volver", 14f, NAVY, bold = true).apply {
+            setPadding(0, dp(6), dp(12), dp(6))
+            setOnClickListener { show(if (app.tracker.isTracking) Screen.Race else Screen.Home) }
+        })
+        header.addView(text("Mensajes", 17f, INK, bold = true), LinearLayout.LayoutParams(0, wrap(), 1f))
+        root.addView(header)
+        if (!inbox.online) {
+            root.addView(text("Sin cobertura: se enviará al recuperar la señal", 12f, AMBER, bold = true).apply {
+                background = rounded(RED_SOFT, 10); setPadding(dp(8), dp(6), dp(8), dp(6))
+            }, margins(top = 6))
+        }
+        if (inbox.messages.isEmpty() && inbox.outgoing.isEmpty()) {
+            root.addView(text("Aún no hay mensajes en esta carrera.", 14f, MUTED).apply { gravity = Gravity.CENTER }, margins(top = 20))
+        }
+        val time = { iso: String -> iso.substringAfter('T', "").take(5).let { utc ->
+            runCatching {
+                val instant = java.time.Instant.parse(iso)
+                java.time.format.DateTimeFormatter.ofPattern("HH:mm").withZone(java.time.ZoneId.systemDefault()).format(instant)
+            }.getOrDefault(utc)
+        } }
+        inbox.messages.forEach { m ->
+            val bubble = column(padding = 10).apply { background = rounded(if (m.fromStaff) NAVY else Color.WHITE, 14, stroke = if (m.fromStaff) null else LINE) }
+            val fg = if (m.fromStaff) Color.WHITE else INK
+            if (!m.fromStaff && m.author.isNotEmpty()) bubble.addView(text(m.author, 11f, MUTED, bold = true))
+            if (m.kind == "voice") {
+                val playing = inbox.playingId == m.id
+                val secs = m.duration?.let { " · ${it.toInt()} s" } ?: ""
+                bubble.addView(text(if (playing) "■  Parar" else "▶  Escuchar$secs", 15f, if (m.fromStaff) Color.WHITE else RED, bold = true).apply {
+                    setPadding(0, dp(4), 0, dp(4))
+                    setOnClickListener { inbox.togglePlay(m); signature = ""; render() }
+                })
+            }
+            if (m.text.isNotEmpty()) bubble.addView(text(m.text, 15f, fg, bold = m.kind == "quick"))
+            val ticks = if (m.fromStaff) (if (m.read) "  ✓✓" else "  ✓") else ""
+            bubble.addView(text(time(m.createdAt) + ticks, 10f, fg).apply { alpha = 0.7f })
+            root.addView(bubble, LinearLayout.LayoutParams(wrap(), wrap()).apply {
+                topMargin = dp(6); gravity = if (m.fromStaff) Gravity.END else Gravity.START
+                if (m.fromStaff) leftMargin = dp(24) else rightMargin = dp(24)
+            })
+        }
+        inbox.outgoing.forEach { o ->
+            val bubble = column(padding = 10).apply { background = rounded(NAVY, 14); alpha = 0.6f }
+            bubble.addView(text(o.text, 15f, Color.WHITE, bold = o.kind == "quick"))
+            bubble.addView(text("⏳ pendiente", 10f, Color.WHITE))
+            root.addView(bubble, LinearLayout.LayoutParams(wrap(), wrap()).apply { topMargin = dp(6); gravity = Gravity.END; leftMargin = dp(24) })
+        }
+
+        // Respuestas rápidas: un toque y se envía.
+        root.addView(text("Respuesta rápida", 12f, MUTED, bold = true), margins(top = 14))
+        inbox.quick.forEach { phrase ->
+            root.addView(text(phrase, 15f, Color.WHITE, bold = true).apply {
+                gravity = Gravity.CENTER
+                background = rounded(RED, 14)
+                minHeight = dp(44)
+                setOnClickListener {
+                    performHapticFeedback(android.view.HapticFeedbackConstants.CONFIRM)
+                    inbox.send(phrase, "quick"); signature = ""; render()
+                }
+            }, margins(top = 6))
+        }
+        val input = EditText(this).apply {
+            hint = "Escribe un mensaje…"
+            textSize = 15f
+            setSingleLine(true)
+            imeOptions = EditorInfo.IME_ACTION_SEND
+            background = rounded(Color.WHITE, 14, stroke = LINE)
+            setPadding(dp(12), dp(10), dp(12), dp(10))
+        }
+        val sendText = {
+            val value = input.text.toString()
+            if (value.isNotBlank()) { inbox.send(value); input.setText(""); signature = ""; render() }
+        }
+        input.setOnEditorActionListener { _, action, _ -> if (action == EditorInfo.IME_ACTION_SEND) { sendText(); true } else false }
+        root.addView(input, margins(top = 10))
+        root.addView(text("Enviar texto", 15f, Color.WHITE, bold = true).apply {
+            gravity = Gravity.CENTER; background = rounded(NAVY, 14); minHeight = dp(44)
+            setOnClickListener { sendText() }
+        }, margins(top = 6))
+
+        scroll.removeAllViews()
+        scroll.addView(root)
+        if (atBottom) scroll.post { scroll.fullScroll(View.FOCUS_DOWN) }
     }
 
     /** Detener solo tras mantener pulsado 1,2 s: evita pararlo con un roce. */
@@ -532,6 +680,7 @@ class MainActivity : Activity() {
     }
 
     companion object {
+        const val EXTRA_MESSAGES = "open-messages"
         private const val REQUEST_START = 1
         private const val REQUEST_SCAN = 2
         private const val NAVY = 0xFF14305E.toInt()

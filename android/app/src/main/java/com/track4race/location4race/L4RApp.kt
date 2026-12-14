@@ -14,6 +14,8 @@ class L4RApp : Application() {
         private set
     lateinit var remote: RemoteControl
         private set
+    lateinit var inbox: StaffInbox
+        private set
 
     private val main = Handler(Looper.getMainLooper())
     private var ticks = 0
@@ -21,6 +23,7 @@ class L4RApp : Application() {
     private val ticker = object : Runnable {
         override fun run() {
             remote.tick()
+            inbox.tick()
             if (++ticks % 3 == 0) tracker.flushPending()
             main.postDelayed(this, 1000)
         }
@@ -32,6 +35,7 @@ class L4RApp : Application() {
         sensors = SensorHub(this)
         tracker = Tracker(this, sensors)
         remote = RemoteControl(sensors, tracker)
+        inbox = StaffInbox(this, tracker)
         main.postDelayed(ticker, 1000)
         // Si la app se cerró en mitad de una salida, la reanuda.
         if (tracker.wantsTracking && tracker.hasLocationPermission()) startTracking()
