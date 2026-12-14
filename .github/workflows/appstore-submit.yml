@@ -1,0 +1,143 @@
+name: Submit Location4Race to App Review
+
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: Versión de la App Store (igual que la del build)
+        required: true
+        default: '1.4.1'
+      build:
+        description: Número de build de TestFlight
+        required: true
+        default: '20'
+      submit:
+        description: Enviar a revisión (si no, solo prepara la versión)
+        type: boolean
+        default: true
+
+permissions:
+  contents: read
+
+concurrency:
+  group: location4race-appstore-submit
+  cancel-in-progress: false
+
+jobs:
+  submit:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    environment: appstore
+    steps:
+      - name: Download App Store Connect tools
+        uses: actions/checkout@v7
+        with:
+          repository: Apple-Actions/download-provisioning-profiles
+          path: apple-actions
+
+      - name: Prepare version and submit
+        env:
+          ASC_ISSUER_ID: ${{ vars.APPSTORE_ISSUER_ID }}
+          ASC_KEY_ID: ${{ vars.APPSTORE_API_KEY_ID }}
+          PRIVATE_KEY: ${{ secrets.APPSTORE_API_PRIVATE_KEY }}
+          VERSION: ${{ inputs.version }}
+          BUILD: ${{ inputs.build }}
+          SUBMIT: ${{ inputs.submit }}
+        run: |
+          set -euo pipefail
+          ASC_PRIVATE_KEY_PATH="$RUNNER_TEMP/AuthKey_${ASC_KEY_ID}.p8"
+          printf '%s' "$PRIVATE_KEY" > "$ASC_PRIVATE_KEY_PATH"
+          chmod 600 "$ASC_PRIVATE_KEY_PATH"
+          source apple-actions/scripts/lib/asc.sh
+          asc_require_cmds curl jq python3 openssl
+          asc_load_credentials
+
+          read -r -d '' WHATS_NEW <<'EOF' || true
+          Novedades:
+          • Pantallas según tu función: hasta que el organizador te da de alta solo ves tu identificador para copiarlo o enviarlo; después aparece la pantalla de corredor/a o la de staff.
+          • Nuevo modo staff (auxiliares, mecánicos, coches de equipo): mensajes con la dirección del equipo durante la carrera, con respuestas rápidas, texto y mensajes de voz en los dos sentidos.
+          • La conversación de la carrera se guarda en el teléfono y lo que escribas sin cobertura se envía al recuperarla.
+          • Avisos con sonido, vibración y notificación cuando te escribe la dirección.
+          EOF
+
+          read -r -d '' REVIEW_NOTES <<'EOF' || true
+          Location4Race is a location-sharing companion app for participants and team staff in cycling events managed with Track4Race. No account, login, purchase, subscription, or paid content is required in the iPhone app.
+
+          Setup and main user flow (unchanged from the approved version 1.0):
+          1. Launch the app. Until the team organizer registers the device, the app only shows its unique device identifier, with buttons to copy it or send it to the organizer. This is expected behavior.
+          2. The organizer registers that identifier in the Track4Race administration panel as a rider or as a team staff member (mechanic, assistant, team car). The app detects this automatically within a few seconds.
+          3. Tap “Iniciar seguimiento” (Start tracking) and grant Always Location access. While tracking is active, the app sends the device location for the event map, also in the background, until the user stops it.
+
+          New in 1.4.1 – team staff messaging:
+          - A device registered as staff shows a messages screen to communicate with the team director, who uses the Track4Race web app. Messages can be quick predefined replies, text, or voice messages, in both directions. They are only exchanged between the staff member and the director(s) of their own team; there is no public content and no communication with strangers.
+          - Microphone: used only while the user keeps the “Mantén pulsado para hablar” (hold to talk) button pressed, to record a voice message for the team director. Nothing is recorded otherwise.
+          - Notifications: used to alert the staff member when the director sends a message.
+          - Riders' screens are unchanged (location tracking and optional Bluetooth cycling sensors).
+
+          External services: Apple Core Location; the Track4Race backend (events, teams, device registration, staff messages); a private Traccar server that stores authorized location reports. The app does not use external authentication, payments, advertising, or AI services.
+
+          Regional availability: the functionality is the same in all regions.
+          EOF
+
+          asc_api_get '/v1/apps?filter[bundleId]=com.track4race.location4race&limit=1'
+          APP_ID="$(printf '%s' "$ASC_API_BODY" | jq -r '.data[0].id // empty')"
+          test -n "$APP_ID" || { echo 'App not found'; exit 1; }
+
+          asc_api_get "/v1/builds?filter[app]=${APP_ID}&filter[version]=${BUILD}&limit=1"
+          BUILD_ID="$(printf '%s' "$ASC_API_BODY" | jq -r '.data[0].id // empty')"
+          BUILD_STATE="$(printf '%s' "$ASC_API_BODY" | jq -r '.data[0].attributes.processingState // empty')"
+          test -n "$BUILD_ID" || { echo "Build $BUILD not found"; exit 1; }
+          test "$BUILD_STATE" = VALID || { echo "Build $BUILD is $BUILD_STATE"; exit 1; }
+          echo "Build $BUILD: $BUILD_ID"
+
+          # Versión: se reutiliza si ya existe y aún se puede editar.
+          asc_api_get "/v1/apps/${APP_ID}/appStoreVersions?filter[platform]=IOS&filter[versionString]=${VERSION}&limit=1"
+          VERSION_ID="$(printf '%s' "$ASC_API_BODY" | jq -r '.data[0].id // empty')"
+          if test -z "$VERSION_ID"; then
+            BODY="$(jq -n --arg v "$VERSION" --arg app "$APP_ID" '{data:{type:"appStoreVersions",attributes:{platform:"IOS",versionString:$v,releaseType:"AFTER_APPROVAL"},relationships:{app:{data:{type:"apps",id:$app}}}}}')"
+            asc_api POST /v1/appStoreVersions "$BODY"
+            VERSION_ID="$(printf '%s' "$ASC_API_BODY" | jq -r '.data.id')"
+            echo "Created version $VERSION: $VERSION_ID"
+          else
+            echo "Version $VERSION exists: $VERSION_ID ($(printf '%s' "$ASC_API_BODY" | jq -r '.data[0].attributes.appStoreState'))"
+          fi
+
+          asc_api PATCH "/v1/appStoreVersions/${VERSION_ID}/relationships/build" "$(jq -n --arg b "$BUILD_ID" '{data:{type:"builds",id:$b}}')"
+          echo "Build $BUILD attached"
+
+          asc_api_get "/v1/appStoreVersions/${VERSION_ID}/appStoreVersionLocalizations?limit=50"
+          while IFS= read -r LOC_ID; do
+            asc_api PATCH "/v1/appStoreVersionLocalizations/${LOC_ID}" "$(jq -n --arg id "$LOC_ID" --arg w "$WHATS_NEW" '{data:{type:"appStoreVersionLocalizations",id:$id,attributes:{whatsNew:$w}}}')"
+            echo "What's new set for localization $LOC_ID"
+          done < <(printf '%s' "$ASC_API_BODY" | jq -r '.data[].id')
+
+          asc_api_get "/v1/appStoreVersions/${VERSION_ID}/appStoreReviewDetail"
+          DETAIL_ID="$(printf '%s' "$ASC_API_BODY" | jq -r '.data.id // empty')"
+          if test -n "$DETAIL_ID"; then
+            asc_api PATCH "/v1/appStoreReviewDetails/${DETAIL_ID}" "$(jq -n --arg id "$DETAIL_ID" --arg n "$REVIEW_NOTES" '{data:{type:"appStoreReviewDetails",id:$id,attributes:{notes:$n,demoAccountRequired:false}}}')"
+          else
+            # Mismo contacto que en la versión aprobada.
+            asc_api_get "/v1/apps/${APP_ID}/appStoreVersions?filter[platform]=IOS&filter[appStoreState]=READY_FOR_SALE&limit=1"
+            OLD_ID="$(printf '%s' "$ASC_API_BODY" | jq -r '.data[0].id')"
+            asc_api_get "/v1/appStoreVersions/${OLD_ID}/appStoreReviewDetail"
+            OLD="$(printf '%s' "$ASC_API_BODY" | jq '.data.attributes')"
+            BODY="$(jq -n --argjson o "$OLD" --arg n "$REVIEW_NOTES" --arg v "$VERSION_ID" '{data:{type:"appStoreReviewDetails",attributes:{contactFirstName:$o.contactFirstName,contactLastName:$o.contactLastName,contactEmail:$o.contactEmail,contactPhone:$o.contactPhone,demoAccountRequired:false,notes:$n},relationships:{appStoreVersion:{data:{type:"appStoreVersions",id:$v}}}}}')"
+            asc_api POST /v1/appStoreReviewDetails "$BODY"
+          fi
+          echo "Review notes set"
+
+          if test "$SUBMIT" != true; then echo 'Prepared, not submitted.'; exit 0; fi
+
+          # Envío a revisión: una submission abierta para la app, con esta versión.
+          asc_api_get "/v1/reviewSubmissions?filter[app]=${APP_ID}&filter[platform]=IOS&filter[state]=READY_FOR_REVIEW&limit=1"
+          SUB_ID="$(printf '%s' "$ASC_API_BODY" | jq -r '.data[0].id // empty')"
+          if test -z "$SUB_ID"; then
+            asc_api POST /v1/reviewSubmissions "$(jq -n --arg app "$APP_ID" '{data:{type:"reviewSubmissions",attributes:{platform:"IOS"},relationships:{app:{data:{type:"apps",id:$app}}}}}')"
+            SUB_ID="$(printf '%s' "$ASC_API_BODY" | jq -r '.data.id')"
+          fi
+          asc_api_get "/v1/reviewSubmissions/${SUB_ID}/items?limit=50"
+          if ! printf '%s' "$ASC_API_BODY" | jq -e --arg v "$VERSION_ID" '.data[] | select(.relationships.appStoreVersion.data.id? == $v)' >/dev/null 2>&1; then
+            asc_api POST /v1/reviewSubmissionItems "$(jq -n --arg s "$SUB_ID" --arg v "$VERSION_ID" '{data:{type:"reviewSubmissionItems",relationships:{reviewSubmission:{data:{type:"reviewSubmissions",id:$s}},appStoreVersion:{data:{type:"appStoreVersions",id:$v}}}}}')"
+          fi
+          asc_api PATCH "/v1/reviewSubmissions/${SUB_ID}" "$(jq -n --arg s "$SUB_ID" '{data:{type:"reviewSubmissions",id:$s,attributes:{submitted:true}}}')"
+          echo "Submitted for review: $(printf '%s' "$ASC_API_BODY" | jq -r '.data.attributes.state')"
