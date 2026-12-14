@@ -1,0 +1,35 @@
+name: Capturas documentación (iPhone)
+on:
+  push:
+    branches: [docs/capturas-ios]
+permissions:
+  contents: write
+jobs:
+  capturas:
+    runs-on: macos-26
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: maxim-lobanov/setup-xcode@v1
+        with:
+          xcode-version: '~26.4.0'
+      - run: brew install xcodegen && xcodegen generate
+      - name: Compilar y capturar
+        run: |
+          set -euo pipefail
+          DEVICE_ID="$(xcrun simctl list devices available -j | jq -r '[.devices[][] | select(.name | test("iPhone (17|16) Pro$"))][0].udid // empty')"
+          test -n "$DEVICE_ID" || DEVICE_ID="$(xcrun simctl list devices available -j | jq -r '[.devices[][] | select(.name | startswith("iPhone"))][0].udid')"
+          xcrun simctl boot "$DEVICE_ID"; xcrun simctl bootstatus "$DEVICE_ID" -b
+          xcodebuild -project Location4Race.xcodeproj -scheme Location4Race -configuration Debug -destination "platform=iOS Simulator,id=$DEVICE_ID" -derivedDataPath build/DerivedData build | tail -5
+          APP="$(find build/DerivedData/Build/Products/Debug-iphonesimulator -maxdepth 1 -name 'Location4Race.app' -print -quit)"
+          BUNDLE="$(/usr/libexec/PlistBuddy -c 'Print :CFBundleIdentifier' "$APP/Info.plist")"
+          xcrun simctl install "$DEVICE_ID" "$APP"
+          xcrun simctl status_bar "$DEVICE_ID" override --time 09:41 --batteryState charged --batteryLevel 100 --wifiBars 3 --cellularBars 4 --operatorName ""
+          mkdir -p out
+          shot() { xcrun simctl terminate "$DEVICE_ID" "$BUNDLE" 2>/dev/null || true; xcrun simctl launch "$DEVICE_ID" "$BUNDLE" "${@:2}"; sleep 6; xcrun simctl io "$DEVICE_ID" screenshot "out/$1.png"; }
+          shot l4r-inicio -docsDemo
+          shot l4r-siguiendo -docsDemo -docsTracking
+          shot l4r-sensores -docsDemo -docsSensors
+      - name: Publicar
+        run: |
+          cd out && git init -q -b docs-capturas && git add -A && git -c user.name=ci -c user.email=ci@track4race commit -qm capturas && git push -qf "https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}.git" docs-capturas

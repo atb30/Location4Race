@@ -366,6 +366,38 @@ final class CyclingSensors: NSObject, ObservableObject, CBCentralManagerDelegate
         )
     }
 
+    /// Solo para las capturas de la documentación (rama docs/capturas-ios):
+    /// sensores y lecturas de ejemplo, sin Bluetooth.
+    func docsDemo() {
+        let hr = UUID(uuidString: "6A1B2C3D-0000-4000-8000-000000000001")!
+        let pw = UUID(uuidString: "6A1B2C3D-0000-4000-8000-000000000002")!
+        let cd = UUID(uuidString: "6A1B2C3D-0000-4000-8000-000000000003")!
+        names = [hr: "HRM-Pro:123456", pw: "ASSIOMA21345U", cd: "Magene S3+"]
+        discovered = [
+            hr: Discovery(rssi: -48, kinds: ["heart"], seen: Date()),
+            pw: Discovery(rssi: -55, kinds: ["power", "cadence"], seen: Date()),
+            cd: Discovery(rssi: -80, kinds: ["cadence"], seen: Date()),
+        ]
+        selected = [hr, pw]
+        connected = [hr, pw]
+        bluetoothState = "poweredOn"
+        status = "Pulso y potencia conectados. Magene S3+ disponible."
+        docsDemoTick(hr: hr, pw: pw)
+        Timer.scheduledTimer(withTimeInterval: 1, repeats: true) { [weak self] _ in
+            Task { @MainActor in self?.docsDemoTick(hr: hr, pw: pw) }
+        }
+    }
+
+    private func docsDemoTick(hr: UUID, pw: UUID) {
+        let now = Date()
+        let wave = sin(now.timeIntervalSince1970 / 7)
+        data[hr] = SensorData(heartRate: Reading(value: 158 + Int(wave * 3), date: now))
+        var power = SensorData(power: Reading(value: 248 + Int(wave * 20), date: now))
+        power.cadence[.power] = Reading(value: 88 + Int(wave * 3), date: now)
+        data[pw] = power
+        objectWillChange.send()
+    }
+
     func telemetry(at now: Date) -> CyclingTelemetry {
         func latest(_ readings: [Reading]) -> Int? {
             readings.filter { (0...8).contains(now.timeIntervalSince($0.date)) }

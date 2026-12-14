@@ -7,8 +7,22 @@ struct Location4RaceApp: App {
 
     var body: some Scene {
         WindowGroup {
-            ContentView()
+            Group {
+                if ProcessInfo.processInfo.arguments.contains("-docsSensors") {
+                    NavigationView {
+                        CyclingSensorsView(sensors: tracking.sensors, remote: tracking.remote)
+                    }
+                    .navigationViewStyle(.stack)
+                } else {
+                    ContentView()
+                }
+            }
                 .environmentObject(tracking)
+                .onAppear {
+                    let args = ProcessInfo.processInfo.arguments
+                    if args.contains("-docsDemo") { tracking.sensors.docsDemo() }
+                    if args.contains("-docsTracking") { tracking.docsDemoTracking() }
+                }
                 // Con la app abierta: comprobar órdenes de sensores de Track4Race.
                 .task {
                     while !Task.isCancelled {
