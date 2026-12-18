@@ -2,6 +2,7 @@ package com.track4race.location4race
 
 import android.Manifest
 import android.annotation.SuppressLint
+import android.os.SystemClock
 import android.app.Activity
 import android.content.ClipData
 import android.content.ClipboardManager
@@ -22,6 +23,7 @@ import android.os.Looper
 import android.os.PowerManager
 import android.provider.Settings
 import android.view.Gravity
+import android.view.KeyEvent
 import android.view.MotionEvent
 import android.view.View
 import android.view.inputmethod.EditorInfo
@@ -44,6 +46,7 @@ class MainActivity : Activity() {
         data class Pair(val kind: Kind) : Screen()
         object Race : Screen()
         object Messages : Screen()
+        object ButtonTest : Screen()
     }
 
     private val app get() = application as L4RApp
@@ -96,6 +99,8 @@ class MainActivity : Activity() {
         if (screen is Screen.Pair && next !is Screen.Pair) app.sensors.stopScan()
         if (screen is Screen.Messages && next !is Screen.Messages) { app.inbox.viewing = false; app.inbox.stopPlaying() }
         if (next is Screen.Messages) { app.inbox.viewing = true; app.inbox.markAllRead(); app.inbox.clearNotification() }
+        if (screen is Screen.ButtonTest && next !is Screen.ButtonTest) { probe.stop(); probe.onChange = null }
+        if (next is Screen.ButtonTest) { probe.start(); probe.onChange = { main.post { signature = ""; render() } } }
         screen = next
         signature = ""
         scroll.scrollTo(0, 0)
@@ -106,7 +111,7 @@ class MainActivity : Activity() {
         // Mientras se graba no se redibuja la pantalla (se perdería el dedo sobre el botón).
         if (voice.isRecording) { updateRecording(); return }
         if (screen is Screen.Messages && !app.inbox.viewing) { app.inbox.viewing = true; app.inbox.markAllRead() }
-        if (screen !is Screen.Messages) {
+        if (screen !is Screen.Messages && screen !is Screen.ButtonTest) {
             if (app.tracker.isTracking && screen !is Screen.Race) screen = Screen.Race
             if (!app.tracker.isTracking && screen is Screen.Race) screen = Screen.Home
         }
@@ -115,6 +120,7 @@ class MainActivity : Activity() {
         val pending = access == StaffInbox.Access.PENDING || access == StaffInbox.Access.UNKNOWN
         when (val s = screen) {
             Screen.Messages -> renderMessages()
+            Screen.ButtonTest -> renderButtonTest()
             Screen.Home -> when {
                 staff -> renderStaffHome()
                 pending -> renderPending()
@@ -170,7 +176,7 @@ class MainActivity : Activity() {
 
         // Cabecera e identificador
         val header = row().apply { gravity = Gravity.CENTER_VERTICAL }
-        header.addView(text("Location4Race", 18f, INK, bold = true), LinearLayout.LayoutParams(0, wrap(), 1f))
+        header.addView(text("Location4Race", 18f, INK, bold = true).also { secretEntry(it) }, LinearLayout.LayoutParams(0, wrap(), 1f))
         val id = app.tracker.deviceId
         val chip = text(if (System.currentTimeMillis() < copiedUntil) "Copiado" else id.take(8) + "…" + id.takeLast(4), 12f, NAVY, bold = true).apply {
             typeface = Typeface.MONOSPACE
@@ -480,6 +486,75 @@ class MainActivity : Activity() {
         scroll.addView(root)
     }
 
+    // ---------------------------------------------------------------- Prueba de botones (pantalla escondida)
+
+    private val probe by lazy { ButtonProbe(applicationContext) }
+
+    /** Mantener pulsado 3 s el título abre la prueba de botones. */
+    @SuppressLint("ClickableViewAccessibility")
+    private fun secretEntry(view: View) {
+        var downAt = 0L
+        view.setOnTouchListener { v, e ->
+            when (e.actionMasked) {
+                MotionEvent.ACTION_DOWN -> {
+                    downAt = SystemClock.elapsedRealtime()
+                    v.postDelayed({
+                        if (downAt != 0L && SystemClock.elapsedRealtime() - downAt >= 2900) {
+                            v.performHapticFeedback(android.view.HapticFeedbackConstants.LONG_PRESS)
+                            show(Screen.ButtonTest)
+                        }
+                    }, 3000)
+                }
+                MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> downAt = 0L
+            }
+            true
+        }
+    }
+
+    override fun dispatchKeyEvent(event: KeyEvent): Boolean {
+        if (screen is Screen.ButtonTest) {
+            probe.key(event)
+            return true // en la prueba ningún botón hace su función normal
+        }
+        return super.dispatchKeyEvent(event)
+    }
+
+    private fun renderButtonTest() {
+        val sig = "buttons|${probe.entries.size}|${probe.entries.firstOrNull()}"
+        if (sig == signature) return
+        signature = sig
+        val root = column(padding = 12)
+        val header = row().apply { gravity = Gravity.CENTER_VERTICAL }
+        header.addView(text("‹ Volver", 14f, NAVY, bold = true).apply {
+            setPadding(0, dp(6), dp(12), dp(6))
+            setOnClickListener { show(Screen.Home) }
+        })
+        header.addView(text("Prueba de botones", 17f, INK, bold = true), LinearLayout.LayoutParams(0, wrap(), 1f))
+        root.addView(header)
+        root.addView(text("1. Pulsa el botón pequeño de la derecha: una vez y luego mantenido 2 s.\n2. Pulsa la corona.\n3. Pulsa 3 veces rápido el botón de encendido.", 13f, MUTED), margins(top = 6))
+
+        // Resumen: qué sirve para la alerta en este reloj.
+        val summary = column(padding = 10).apply { background = rounded(Color.WHITE, 14, stroke = LINE) }
+        summary.addView(text("Botones que llegan a la app: " + (if (probe.keysSeen.isEmpty()) "ninguno todavía" else probe.keysSeen.joinToString(", ")), 13f, INK, bold = true))
+        summary.addView(text((if (probe.longPressSeen) "✓" else "—") + " Pulsación larga de un botón", 13f, if (probe.longPressSeen) GREEN else MUTED, bold = probe.longPressSeen))
+        summary.addView(text((if (probe.multiPressSeen) "✓" else "—") + " 3 pulsaciones rápidas de encendido", 13f, if (probe.multiPressSeen) GREEN else MUTED, bold = probe.multiPressSeen))
+        root.addView(summary, margins(top = 10))
+
+        root.addView(text("Lo que detecta la app", 12f, MUTED, bold = true), margins(top = 12))
+        if (probe.entries.isEmpty()) root.addView(text("Pulsa los botones del reloj…", 13f, MUTED), margins(top = 4))
+        probe.entries.forEach { e ->
+            root.addView(text("${e.time}  ${e.text}", 12f, if (e.highlight) RED else INK, bold = e.highlight).apply {
+                setPadding(0, dp(3), 0, dp(3))
+            })
+        }
+        root.addView(text("Borrar", 14f, NAVY, bold = true).apply {
+            gravity = Gravity.CENTER; background = rounded(Color.WHITE, 12, stroke = LINE); minHeight = dp(42)
+            setOnClickListener { probe.clear() }
+        }, margins(top = 12))
+        scroll.removeAllViews()
+        scroll.addView(root)
+    }
+
     // ---------------------------------------------------------------- Sin dar de alta
 
     /** Solo el identificador, para copiarlo o enviarlo; cambia solo al darlo de alta. */
@@ -490,7 +565,7 @@ class MainActivity : Activity() {
         if (sig == signature) return
         signature = sig
         val root = column(padding = 16).apply { gravity = Gravity.CENTER_HORIZONTAL }
-        root.addView(text("Location4Race", 20f, INK, bold = true).apply { gravity = Gravity.CENTER }, margins(top = 8))
+        root.addView(text("Location4Race", 20f, INK, bold = true).apply { gravity = Gravity.CENTER }.also { secretEntry(it) }, margins(top = 8))
         root.addView(text("Pendiente de alta", 15f, AMBER, bold = true).apply { gravity = Gravity.CENTER }, margins(top = 4))
         val id = app.tracker.deviceId
         val card = column(padding = 14).apply { background = rounded(Color.WHITE, 18, stroke = LINE); gravity = Gravity.CENTER_HORIZONTAL }
@@ -547,7 +622,7 @@ class MainActivity : Activity() {
         signature = sig
         val root = column(padding = 14)
         val header = row().apply { gravity = Gravity.CENTER_VERTICAL }
-        header.addView(text("Location4Race", 17f, INK, bold = true), LinearLayout.LayoutParams(0, wrap(), 1f))
+        header.addView(text("Location4Race", 17f, INK, bold = true).also { secretEntry(it) }, LinearLayout.LayoutParams(0, wrap(), 1f))
         header.addView(text("STAFF", 12f, Color.WHITE, bold = true).apply { background = rounded(RED, 99); setPadding(dp(10), dp(4), dp(10), dp(4)) })
         root.addView(header)
         val who = column(padding = 12).apply { background = rounded(Color.WHITE, 16, stroke = LINE) }
