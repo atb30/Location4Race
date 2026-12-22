@@ -199,8 +199,15 @@ class SensorHub(private val context: Context) {
         val chosen = mutableSetOf<String>()
         for (metric in Metric.values()) {
             if (selected.any { metric.kind in kinds(it) }) continue
-            discovered.filter { metric.kind in it.value.kinds && now() - it.value.seenAt < 60_000 }
-                .maxByOrNull { it.value.rssi }?.key?.let { chosen += it }
+            val candidates = discovered.filter { metric.kind in it.value.kinds && now() - it.value.seenAt < 60_000 && it.key !in selected }
+                .entries.sortedByDescending { it.value.rssi }.map { it.key }
+            val best = candidates.firstOrNull() ?: continue
+            chosen += best
+            // Pedales dobles: vincular también el otro pedal de la pareja.
+            if (metric.kind == "power") {
+                val others = candidates.drop(1)
+                PedalPower.partnerIndex(names[best] ?: "", others.map { names[it] ?: "" })?.let { chosen += others[it] }
+            }
         }
         chosen.forEach(::connect)
     }
@@ -297,7 +304,7 @@ class SensorHub(private val context: Context) {
                 samples["heart"] = Reading(it, t); record("heart", it)
             }
             Metric.POWER.characteristic -> CyclingMeasurements.power(bytes)?.let { power ->
-                samples["power"] = Reading(power.watts, t); record("power", maxOf(0, power.watts))
+                samples["power"] = Reading(power.watts, t); record("power.$address", maxOf(0, power.watts))
                 power.crank?.let { learn("cadence", address); cadence(address, "power", it, t, samples) }
             }
             Metric.CADENCE.characteristic -> CyclingMeasurements.cadenceEvent(bytes)?.let {
@@ -328,15 +335,38 @@ class SensorHub(private val context: Context) {
     fun telemetry(at: Long = now()): Telemetry {
         fun latest(key: String) = readings.values.mapNotNull { it[key] }.filter { at - it.at < 8000 }.maxByOrNull { it.at }?.value
         val heart = latest("heart") ?: watchHeart?.takeIf { at - it.at < 8000 }?.value
-        return Telemetry(heart, latest("cadence.cadence") ?: latest("cadence.power"), latest("power"))
+        val power = PedalPower.total(powerSensors().map { freshPower(it, at) }) ?: latest("power")
+        return Telemetry(heart, latest("cadence.cadence") ?: latest("cadence.power"), power)
     }
+
+    /** Potenciómetros vinculados (dos si son pedales dobles). */
+    fun powerSensors(): List<String> = selected.filter { "power" in kinds(it) }.sorted()
+
+    fun pedalSide(address: String): PedalPower.Side? = names[address]?.let(PedalPower::side)
+
+    private fun freshPower(address: String, at: Long): Int? =
+        readings[address]?.get("power")?.takeIf { at - it.at in 0..8000 }?.value?.let { maxOf(0, it) }
+
+    /** % de la pierna izquierda con dos pedales identificados. */
+    fun pedalBalance(at: Long = now()): Int? {
+        val pedals = powerSensors()
+        if (pedals.size != 2) return null
+        val left = pedals.firstOrNull { pedalSide(it) == PedalPower.Side.LEFT } ?: return null
+        val right = pedals.firstOrNull { pedalSide(it) == PedalPower.Side.RIGHT } ?: return null
+        return PedalPower.leftBalance(freshPower(left, at), freshPower(right, at))
+    }
+
+    fun livePedals(at: Long = now()): Int = powerSensors().count { freshPower(it, at) != null }
 
     /** Medias desde el informe anterior (como en iPhone); vacía las medias. */
     fun reportTelemetry(at: Long = now()): Telemetry {
         val latest = telemetry(at)
         val heart = windows["heart"]?.take()
         val watch = windows["heart.watch"]?.take()
-        val power = windows["power"]?.take()
+        // Cada potenciómetro por separado: con dos pedales se suman.
+        val pedalValues = powerSensors().map { windows["power.$it"]?.take() ?: freshPower(it, at) }
+        windows.keys.filter { it.startsWith("power.") }.forEach { windows[it]?.take() }
+        val power = PedalPower.total(pedalValues)
         val sensorCadence = windows["cadence.cadence"]?.take()
         val powerCadence = windows["cadence.power"]?.take()
         return Telemetry(heart ?: watch ?: latest.heartRate, sensorCadence ?: powerCadence ?: latest.cadence, power ?: latest.power)

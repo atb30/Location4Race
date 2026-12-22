@@ -194,3 +194,44 @@ class ReportQueue(private val capacity: Int = 7200, initial: List<Report> = empt
         }
     }
 }
+
+/**
+ * Potenciómetros de doble pedal (Favero Assioma Duo en «Dual channel», P1…):
+ * cada pedal manda solo su pierna. Con dos vinculados se suman; si uno deja
+ * de dar datos, el otro cuenta doble. Igual que PedalPower.swift en iOS.
+ */
+object PedalPower {
+    enum class Side { LEFT, RIGHT }
+
+    fun side(name: String): Side? {
+        val t = name.trim().uppercase()
+        if (t.length < 2) return null
+        val before = t[t.length - 2]
+        if (!(before.isDigit() || before in " -_")) return null
+        return when (t.last()) { 'L' -> Side.LEFT; 'R' -> Side.RIGHT; else -> null }
+    }
+
+    fun family(name: String): String = name.uppercase().takeWhile { it.isLetter() }
+
+    fun partnerIndex(name: String, candidates: List<String>): Int? {
+        val side = side(name) ?: return null
+        val family = family(name).ifEmpty { return null }
+        return candidates.indexOfFirst { other ->
+            val s = side(other)
+            s != null && s != side && family(other) == family
+        }.takeIf { it >= 0 }
+    }
+
+    fun total(values: List<Int?>): Int? {
+        val present = values.filterNotNull()
+        if (present.isEmpty()) return null
+        if (values.size == 2 && present.size == 1) return present[0] * 2
+        if (values.size <= 1) return present[0]
+        return present.sum()
+    }
+
+    fun leftBalance(left: Int?, right: Int?): Int? {
+        if (left == null || right == null || left < 0 || right < 0 || left + right == 0) return null
+        return Math.round(left * 100.0 / (left + right)).toInt()
+    }
+}

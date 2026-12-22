@@ -142,6 +142,11 @@ class MainActivity : Activity() {
             compareByDescending<String> { it in sensors.connected }
                 .thenBy { if (kind == Kind.CADENCE && "power" in sensors.kinds(it)) 1 else 0 },
         ).firstOrNull()
+        // Pedales dobles: un solo hueco de potencia con los dos pedales.
+        if (kind == Kind.POWER && sensors.powerSensors().size == 2) {
+            val up = sensors.powerSensors().count { it in sensors.connected }
+            return Slot(if (up == 2) "2 pedales" else "$up de 2 pedales", up == 2, false)
+        }
         if (pick == null) return Slot(null, false, false)
         return Slot(sensors.names[pick] ?: "Sensor Bluetooth", pick in sensors.connected, kind == Kind.CADENCE && "power" in sensors.kinds(pick))
     }
@@ -308,7 +313,18 @@ class MainActivity : Activity() {
     private fun candidates(kind: Kind): List<Candidate> {
         val s = app.sensors
         fun fits(a: String) = kind.key in s.kinds(a) || (kind == Kind.CADENCE && "power" in s.kinds(a))
+        val pedals = s.powerSensors()
+        val lonePedal = if (kind == Kind.POWER && pedals.size == 1) s.names[pedals[0]] else null
+        fun sideText(a: String) = when (s.pedalSide(a)) {
+            PedalPower.Side.LEFT -> "Pedal izquierdo"
+            PedalPower.Side.RIGHT -> "Pedal derecho"
+            null -> null
+        }
         fun note(a: String, mine: Boolean, connected: Boolean): String = when {
+            kind == Kind.POWER && mine && sideText(a) != null -> "${sideText(a)} · " + if (connected) "conectado" else "esperando conexión"
+            kind == Kind.POWER && !mine && sideText(a) != null && lonePedal != null &&
+                PedalPower.partnerIndex(lonePedal, listOf(s.names[a] ?: s.discovered[a]?.name ?: "")) != null ->
+                "${sideText(a)} · vincúlalo para sumar los dos pedales"
             mine && connected -> "Vinculado y conectado"
             mine -> "Vinculado · esperando conexión"
             kind == Kind.CADENCE && "power" in s.kinds(a) -> "Potenciómetro · suele dar cadencia"
@@ -394,6 +410,7 @@ class MainActivity : Activity() {
     private lateinit var raceStaff: LinearLayout
     private var raceStaffSig = ""
     private lateinit var racePower: TextView
+    private lateinit var racePedals: TextView
     private lateinit var raceHeart: TextView
     private lateinit var raceCadence: TextView
     private lateinit var raceSent: TextView
@@ -413,6 +430,12 @@ class MainActivity : Activity() {
         raceClock.text = String.format("%d:%02d:%02d", s / 3600, (s % 3600) / 60, s % 60)
         val t = app.sensors.telemetry()
         racePower.text = t.power?.toString() ?: "—"
+        racePedals.text = when {
+            app.sensors.powerSensors().size != 2 -> ""
+            app.sensors.livePedals() == 1 -> "Solo llega 1 pedal · potencia estimada (×2)"
+            else -> app.sensors.pedalBalance()?.let { "Izq. $it % · Der. ${100 - it} %" } ?: ""
+        }
+        racePedals.visibility = if (racePedals.text.isNullOrEmpty()) View.GONE else View.VISIBLE
         raceHeart.text = t.heartRate?.toString() ?: "—"
         raceCadence.text = t.cadence?.toString() ?: "—"
         val last = app.tracker.lastReportAt
@@ -448,6 +471,8 @@ class MainActivity : Activity() {
         powerCard.addView(text("Potencia (W)", 13f, 0xFFC9D6EC.toInt(), bold = true))
         racePower = text("—", 56f, Color.WHITE, bold = true)
         powerCard.addView(racePower)
+        racePedals = text("", 13f, 0xFFC9D6EC.toInt(), bold = true).apply { visibility = View.GONE }
+        powerCard.addView(racePedals)
         root.addView(powerCard, margins(top = 10))
 
         val tiles = row()
