@@ -124,8 +124,16 @@ final class CyclingSensors: NSObject, ObservableObject, CBCentralManagerDelegate
         for kind in ["heart", "power", "cadence"] {
             let covered = selected.contains { discovered[$0]?.kinds.contains(kind) == true }
             if covered { continue }
-            if let best = recent.filter({ $0.value.kinds.contains(kind) }).max(by: { $0.value.rssi < $1.value.rssi }) {
+            let candidates = recent.filter { $0.value.kinds.contains(kind) }.sorted { $0.value.rssi > $1.value.rssi }
+            if let best = candidates.first {
                 chosen.insert(best.key)
+                // Pedales dobles: vincular también el otro pedal de la pareja.
+                if kind == "power", let name = names[best.key] {
+                    let others = candidates.dropFirst().map(\.key)
+                    if let index = PedalPower.partnerIndex(of: name, in: others.map { names[$0] ?? "" }) {
+                        chosen.insert(others[index])
+                    }
+                }
             }
         }
         for id in chosen { connect(id) }
@@ -311,7 +319,7 @@ final class CyclingSensors: NSObject, ObservableObject, CBCentralManagerDelegate
         case .power:
             if let power = CyclingMeasurements.power(bytes) {
                 samples.power = Reading(value: power.watts, date: now)
-                record("power", max(0, power.watts))
+                record("power.\(id.uuidString)", max(0, power.watts))
                 if let event = power.crank {
                     // Este potenciómetro también da la cadencia.
                     learn("cadence", for: id)
@@ -356,7 +364,11 @@ final class CyclingSensors: NSObject, ObservableObject, CBCentralManagerDelegate
     func reportTelemetry(at now: Date) -> CyclingTelemetry {
         let latest = telemetry(at: now)
         let heart = windows["heart"]?.take()
-        let power = windows["power"]?.take()
+        // Cada potenciómetro por separado: con dos pedales se suman.
+        let pedals = powerSensorIDs
+        let pedalValues = pedals.map { windows["power.\($0.uuidString)"]?.take() ?? freshPower($0, at: now) }
+        for key in windows.keys where key.hasPrefix("power.") { _ = windows[key]?.take() }
+        let power = PedalPower.total(pedalValues)
         let sensorCadence = windows["cadence.sensor"]?.take()
         let powerCadence = windows["cadence.power"]?.take()
         return CyclingTelemetry(
@@ -375,8 +387,39 @@ final class CyclingSensors: NSObject, ObservableObject, CBCentralManagerDelegate
             heartRate: latest(data.values.compactMap(\.heartRate)),
             cadence: latest(data.values.compactMap { $0.cadence[.cadence] })
                 ?? latest(data.values.compactMap { $0.cadence[.power] }),
-            power: latest(data.values.compactMap(\.power))
+            power: PedalPower.total(powerSensorIDs.map { freshPower($0, at: now) })
+                ?? latest(data.values.compactMap(\.power))
         )
+    }
+
+    /// Potenciómetros vinculados (dos si son pedales dobles).
+    var powerSensorIDs: [UUID] {
+        selected.filter { kinds(of: $0).contains("power") }.sorted { $0.uuidString < $1.uuidString }
+    }
+
+    /// Lado del pedal ("L"/"R") si el nombre lo indica.
+    func pedalSide(_ id: UUID) -> PedalPower.Side? {
+        names[id].flatMap(PedalPower.side(ofName:))
+    }
+
+    private func freshPower(_ id: UUID, at now: Date) -> Int? {
+        guard let reading = data[id]?.power, (0...8).contains(now.timeIntervalSince(reading.date)) else { return nil }
+        return max(0, reading.value)
+    }
+
+    /// Reparto izquierda/derecha (% izquierda) con dos pedales identificados.
+    func pedalBalance(at now: Date) -> Int? {
+        let pedals = powerSensorIDs
+        guard pedals.count == 2 else { return nil }
+        let left = pedals.first { pedalSide($0) == .left }
+        let right = pedals.first { pedalSide($0) == .right }
+        guard let left, let right else { return nil }
+        return PedalPower.leftBalance(left: freshPower(left, at: now), right: freshPower(right, at: now))
+    }
+
+    /// Pedales que están dando potencia ahora mismo (para avisar si falta uno).
+    func livePedals(at now: Date) -> Int {
+        powerSensorIDs.filter { freshPower($0, at: now) != nil }.count
     }
 
     /// Estado para el panel de Track4Race (sin datos personales).

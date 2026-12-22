@@ -1,4 +1,5 @@
 import SwiftUI
+import Location4RaceCore
 
 /// Emparejar un tipo de sensor: busca solo los que miden eso, ordenados por
 /// cercanía, y se vinculan con un toque.
@@ -24,8 +25,24 @@ struct SensorPairingView: View {
             let kinds = sensors.kinds(of: id)
             return kinds.contains(wanted) || (kind == .cadence && kinds.contains("power"))
         }
+        // Pedal ya vinculado sin su pareja (para señalar el otro pedal).
+        let pairedPedals = sensors.powerSensorIDs
+        let lonePedal = kind == .power && pairedPedals.count == 1 ? pairedPedals.first.flatMap { sensors.names[$0] } : nil
+        func sideText(_ id: UUID) -> String? {
+            switch sensors.pedalSide(id) {
+            case .left: return "Pedal izquierdo"
+            case .right: return "Pedal derecho"
+            case nil: return nil
+            }
+        }
         func note(_ id: UUID, mine: Bool, connected: Bool) -> String {
             let kinds = sensors.kinds(of: id)
+            if kind == .power, let side = sideText(id) {
+                if mine { return "\(side) · " + (connected ? "conectado" : "esperando conexión") }
+                if let lone = lonePedal, PedalPower.partnerIndex(of: lone, in: [sensors.names[id] ?? ""]) != nil {
+                    return "\(side) · vincúlalo para sumar los dos pedales"
+                }
+            }
             if mine {
                 if kind == .cadence && kinds.contains("power") && !kinds.contains("cadence") { return "Vinculado como potenciómetro · comprobando cadencia" }
                 return connected ? "Vinculado y conectado" : "Vinculado · esperando conexión"
