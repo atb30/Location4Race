@@ -5,3 +5,10 @@ DerivedData/
 Location4Race.xcodeproj/
 Config/Local.xcconfig
 .github-cli/
+
+# Android
+android/.gradle/
+android/build/
+android/app/build/
+android/local.properties
+*.jks
