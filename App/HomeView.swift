@@ -180,6 +180,12 @@ struct HomeView: View {
     }
 
     private func slot(for kind: SensorKind) -> Slot {
+        // Pedales dobles: un solo hueco de potencia con los dos pedales.
+        if kind == .power, sensors.powerSensorIDs.count == 2 {
+            let pedals = sensors.powerSensorIDs
+            let up = pedals.filter { sensors.connected.contains($0) }.count
+            return Slot(name: up == 2 ? "2 pedales" : "\(up) de 2 pedales", isConnected: up == 2, isWaiting: up < 2)
+        }
         let mine = sensors.selected.filter { sensors.kinds(of: $0).contains(kind.rawValue) }
         // Primero uno conectado; para cadencia, mejor un sensor propio que el potenciómetro.
         let ordered = mine.sorted { a, b in

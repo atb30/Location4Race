@@ -83,7 +83,7 @@ enum SensorKind: String, CaseIterable, Identifiable {
             ]
         case .power:
             return [
-                ("Favero Assioma DUO o DUO-Shi", "Usa el canal Bluetooth unificado y conecta un solo sensor para recibir la potencia total."),
+                ("Favero Assioma DUO o DUO-Shi", "Si aparecen los dos pedales (L y R), vincula los dos: la app suma la potencia de ambos. Con el canal Bluetooth unificado aparece uno solo y ya da el total."),
                 ("Garmin Rally 110/210", "Permite las conexiones abiertas desde Garmin Connect."),
                 ("Shimano FC-R9200-P y FC-R8100-P", "Selecciona el modo Cycling Power en E-TUBE PROJECT Cyclist."),
                 ("Magene P505/P515", "Aparecen como potenciómetros Bluetooth normales."),

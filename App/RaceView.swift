@@ -31,6 +31,9 @@ struct RaceView: View {
                             .minimumScaleFactor(0.6).lineLimit(1)
                         Text("W").font(.system(size: 22, weight: .bold)).opacity(0.8)
                     }
+                    if let pedals = pedalLine(at: context.date) {
+                        Text(pedals).font(.system(size: 13, weight: .semibold)).opacity(0.85)
+                    }
                 }
                 .foregroundColor(.white)
                 .padding(.horizontal, 20).padding(.vertical, 18)
@@ -92,6 +95,14 @@ struct RaceView: View {
         guard total > 0 else { return ("Sin sensores", .l4rMuted) }
         let ok = sensors.selected.filter { sensors.connected.contains($0) }.count
         return ("\(ok) de \(total) OK", ok == total ? .l4rGreen : .l4rAmber)
+    }
+
+    /// Con dos pedales: reparto izquierda/derecha, o aviso si falta uno.
+    private func pedalLine(at date: Date) -> String? {
+        guard sensors.powerSensorIDs.count == 2 else { return nil }
+        if sensors.livePedals(at: date) == 1 { return "Solo llega 1 pedal · potencia estimada (×2)" }
+        guard let left = sensors.pedalBalance(at: date) else { return nil }
+        return "Izq. \(left) % · Der. \(100 - left) %"
     }
 
     private func tile(_ kind: SensorKind, _ value: Int?) -> some View {
