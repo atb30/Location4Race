@@ -104,3 +104,45 @@ struct TraccarOsmAndClient: Sendable {
         guard (200..<300).contains(http.statusCode) else { throw TrackingTransportError.rejected(http.statusCode) }
     }
 }
+
+/// Puntos guardados sin cobertura, de golpe, al servidor de Track4Race
+/// (/api/l4r/batch). Van al histórico de actividades: la gráfica de vatios se
+/// rellena en segundos en vez de mandar cientos de posiciones de una en una.
+struct Track4RaceBatchClient {
+    let endpoint: URL
+
+    init?() {
+        let base = (Bundle.main.object(forInfoDictionaryKey: "Track4RaceAPIBase") as? String).flatMap(URL.init(string:))
+            ?? URL(string: "https://track4race.com")
+        guard let url = base.flatMap({ URL(string: "api/l4r/batch", relativeTo: $0)?.absoluteURL }) else { return nil }
+        endpoint = url
+    }
+
+    /// 404 del servidor: dispositivo no autorizado o servidor sin lotes; se
+    /// vuelve a mandar de uno en uno.
+    struct Unsupported: Error {}
+
+    func send(_ reports: [TrackingReport], deviceID: String) async throws {
+        let items: [[String: Any]] = reports.map { report in
+            var item: [String: Any] = [
+                "t": Int64((report.timestamp.timeIntervalSince1970 * 1000).rounded()),
+                "lat": report.latitude, "lon": report.longitude,
+                "alt": report.altitude, "acc": report.accuracy, "ses": report.session,
+            ]
+            if report.speed >= 0 { item["spd"] = report.speed * 1.943_844_5 } // nudos, como OsmAnd
+            if report.course >= 0 { item["brg"] = report.course }
+            if let value = report.telemetry.heartRate { item["hr"] = value }
+            if let value = report.telemetry.cadence { item["cad"] = value }
+            if let value = report.telemetry.power { item["pw"] = value }
+            return item
+        }
+        var request = URLRequest(url: endpoint, cachePolicy: .reloadIgnoringLocalCacheData, timeoutInterval: 15)
+        request.httpMethod = "POST"
+        request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        request.httpBody = try JSONSerialization.data(withJSONObject: ["device": deviceID, "reports": items])
+        let (_, response) = try await URLSession.shared.data(for: request)
+        guard let http = response as? HTTPURLResponse else { throw TrackingTransportError.rejected(-1) }
+        if http.statusCode == 404 || http.statusCode == 405 { throw Unsupported() }
+        guard (200..<300).contains(http.statusCode) else { throw TrackingTransportError.rejected(http.statusCode) }
+    }
+}

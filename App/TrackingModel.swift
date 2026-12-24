@@ -34,6 +34,8 @@ final class TrackingModel: NSObject, ObservableObject, CLLocationManagerDelegate
     private var lastReportedFix: Date?
     /// Uptime before which a failed send is not retried (avoids hammering a dead network).
     private var retryNotBefore: TimeInterval = 0
+    /// Envío por lotes de lo atrasado (se apaga si el servidor no lo admite).
+    private var batchEnabled = true
     private var isMoving = false
     private let trackingPreferenceKey = "location4race.tracking-enabled"
     private let sessionKey = "location4race.session"
@@ -64,7 +66,8 @@ final class TrackingModel: NSObject, ObservableObject, CLLocationManagerDelegate
         remote = RemoteSensorControl(
             sensors: sensors,
             deviceID: { [weak self] in self?.deviceID ?? "" },
-            isTracking: { [weak self] in self?.isTracking ?? false }
+            isTracking: { [weak self] in self?.isTracking ?? false },
+            backlog: { [weak self] in (self?.pending.count ?? 0, self?.pending.oldest?.timestamp) }
         )
         inbox = StaffInbox(deviceID: { [weak self] in self?.deviceID ?? "" })
         locationManager.delegate = self
@@ -224,9 +227,36 @@ final class TrackingModel: NSObject, ObservableObject, CLLocationManagerDelegate
               ProcessInfo.processInfo.systemUptime >= retryNotBefore else { return }
         let id = deviceID
         let client = TraccarOsmAndClient(endpoint: endpoint)
+        let batchClient = Track4RaceBatchClient()
         sendTask = Task { [weak self] in
             while !Task.isCancelled {
-                guard let self, let report = self.pending.popNewest() else { break }
+                guard let self, let newest = self.pending.newest else { break }
+                // La posición más reciente va siempre sola y primero (mapa en
+                // vivo); lo atrasado, en paquetes al histórico de Track4Race.
+                if let batchClient, self.batchEnabled, self.pending.count >= 2,
+                   newest.timestamp <= (self.lastReportedFix ?? .distantPast) {
+                    let chunk = self.pending.popNewest(upTo: 300)
+                    do {
+                        try await batchClient.send(chunk, deviceID: id)
+                        guard !Task.isCancelled else { break }
+                        self.persistPending()
+                        let backlog = self.pending.count
+                        self.message = backlog > 0 ? "Recuperando datos guardados · quedan \(backlog)" : "Datos guardados enviados"
+                        continue
+                    } catch {
+                        for report in chunk.reversed() { self.pending.restore(report) { $0.timestamp < $1.timestamp } }
+                        guard !Task.isCancelled else { break }
+                        if error is Track4RaceBatchClient.Unsupported {
+                            self.batchEnabled = false // de uno en uno, como antes
+                            continue
+                        }
+                        self.persistPending()
+                        self.retryNotBefore = ProcessInfo.processInfo.systemUptime + 3
+                        self.message = "Sin conexión · \(self.pending.count) posiciones en cola"
+                        break
+                    }
+                }
+                guard let report = self.pending.popNewest() else { break }
                 do {
                     try await client.send(report, deviceID: id)
                     guard !Task.isCancelled else { break }

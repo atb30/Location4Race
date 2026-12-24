@@ -42,4 +42,16 @@ public struct ReportQueue<Element> {
     }
 
     public mutating func removeAll() { items.removeAll() }
+
+    /// Newest and oldest reports still waiting.
+    public var newest: Element? { items.last }
+    public var oldest: Element? { items.first }
+
+    /// Removes up to `limit` of the newest reports (newest first), to send them together.
+    public mutating func popNewest(upTo limit: Int) -> [Element] {
+        let count = min(max(0, limit), items.count)
+        let chunk = Array(items.suffix(count).reversed())
+        items.removeLast(count)
+        return chunk
+    }
 }
