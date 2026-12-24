@@ -130,6 +130,17 @@ data class Report(
         return p
     }
 
+    /** Punto para el envío por lotes a Track4Race (velocidad en nudos, como OsmAnd). */
+    fun batchJson(): JSONObject = JSONObject().apply {
+        put("t", timeMillis); put("lat", latitude); put("lon", longitude)
+        put("alt", altitude); put("acc", accuracy); put("ses", session)
+        if (speed >= 0) put("spd", speed * 1.9438445)
+        if (bearing >= 0) put("brg", bearing)
+        telemetry.heartRate?.let { put("hr", it) }
+        telemetry.cadence?.let { put("cad", it) }
+        telemetry.power?.let { put("pw", it) }
+    }
+
     fun toJson(): JSONObject = JSONObject().apply {
         put("lat", latitude); put("lon", longitude); put("t", timeMillis)
         put("alt", altitude); put("acc", accuracy); put("spd", speed); put("brg", bearing)
@@ -170,6 +181,16 @@ class ReportQueue(private val capacity: Int = 7200, initial: List<Report> = empt
     }
 
     fun popNewest(): Report? = items.removeLastOrNull()
+
+    fun newest(): Report? = items.lastOrNull()
+    fun oldest(): Report? = items.firstOrNull()
+
+    /** Saca hasta `limit` de los más nuevos (el más nuevo primero), para enviarlos juntos. */
+    fun popNewest(limit: Int): List<Report> {
+        val chunk = mutableListOf<Report>()
+        while (chunk.size < limit) chunk += items.removeLastOrNull() ?: break
+        return chunk
+    }
 
     /** Devuelve a la cola uno que no se pudo enviar, en su sitio por hora. */
     fun restore(report: Report) {
