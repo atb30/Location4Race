@@ -34,10 +34,15 @@ final class RemoteSensorControl: ObservableObject {
     /// no está dado de alta (la pantalla de inicio lo muestra).
     @Published private(set) var isAuthorized: Bool?
 
-    init(sensors: CyclingSensors, deviceID: @escaping @MainActor () -> String, isTracking: @escaping @MainActor () -> Bool) {
+    /// Puntos sin enviar y hora del más antiguo (para el aviso «Recuperando…» en Track4Race).
+    private let backlog: @MainActor () -> (count: Int, oldest: Date?)
+
+    init(sensors: CyclingSensors, deviceID: @escaping @MainActor () -> String, isTracking: @escaping @MainActor () -> Bool,
+         backlog: @escaping @MainActor () -> (count: Int, oldest: Date?) = { (0, nil) }) {
         self.sensors = sensors
         self.deviceID = deviceID
         self.isTracking = isTracking
+        self.backlog = backlog
         let base = (Bundle.main.object(forInfoDictionaryKey: "Track4RaceAPIBase") as? String).flatMap(URL.init(string:))
             ?? URL(string: "https://track4race.com")
         endpoint = base.flatMap { URL(string: "api/l4r/sensors", relativeTo: $0)?.absoluteURL }
@@ -66,6 +71,9 @@ final class RemoteSensorControl: ObservableObject {
         payload["device"] = id
         payload["ack"] = sentAcks
         payload["tracking"] = isTracking()
+        let waiting = backlog()
+        payload["queued"] = waiting.count
+        if let oldest = waiting.oldest { payload["oldestQueued"] = Int64(oldest.timeIntervalSince1970 * 1000) }
         payload["appVersion"] = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? ""
 
         var request = URLRequest(url: endpoint, timeoutInterval: 8)

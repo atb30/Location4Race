@@ -64,4 +64,17 @@ class CoreTest {
         val again = ReportQueue(10, ReportQueue.parse(queue.toJson()))
         assertEquals(3, again.size)
     }
+
+    @Test fun queueChunkAndBatchJson() {
+        val queue = ReportQueue(10)
+        (1..5).forEach { queue.push(Report(40.0, -5.0, it * 1000L, 800.0, 5.0, 10.0, -1.0, Telemetry(power = 200), 1)) }
+        assertEquals(5000L, queue.newest()?.timeMillis)
+        assertEquals(1000L, queue.oldest()?.timeMillis)
+        assertEquals(listOf(5000L, 4000L, 3000L), queue.popNewest(3).map { it.timeMillis })
+        assertEquals(2, queue.size)
+        val json = queue.newest()!!.batchJson()
+        assertEquals("19.44", String.format(java.util.Locale.ROOT, "%.2f", json.getDouble("spd")))
+        assertEquals(false, json.has("brg"))
+        assertEquals(200, json.getInt("pw"))
+    }
 }

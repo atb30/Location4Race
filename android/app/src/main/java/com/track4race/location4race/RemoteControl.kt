@@ -39,6 +39,8 @@ class RemoteControl(private val sensors: SensorHub, private val tracker: Tracker
             put("device", tracker.deviceId)
             put("ack", JSONArray(sentAcks))
             put("tracking", tracker.isTracking)
+            put("queued", tracker.pendingCount)
+            tracker.oldestPendingMillis?.let { put("oldestQueued", it) }
             put("appVersion", "android-" + BuildConfig.VERSION_NAME)
         }.toString()
         inFlight = true

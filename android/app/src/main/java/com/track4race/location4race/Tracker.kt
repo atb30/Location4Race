@@ -43,6 +43,12 @@ class Tracker(private val context: Context, private val sensors: SensorHub) {
     var lastFix: Location? = null
         private set
     val pendingCount get() = queue.size
+    val oldestPendingMillis get() = queue.oldest()?.timeMillis
+
+    /** Hora del punto más reciente ya enviado en vivo. */
+    private var lastSentFix = 0L
+    /** Lo atrasado va por lotes a Track4Race (se apaga si el servidor no lo admite). */
+    private var batchEnabled = true
 
     private var lastAttempt = 0L
     private var sending = false
@@ -141,6 +147,17 @@ class Tracker(private val context: Context, private val sensors: SensorHub) {
 
     private fun pump() {
         if (sending || queue.isEmpty() || System.currentTimeMillis() < retryNotBefore) return
+        // La posición más reciente va sola y primero (mapa en vivo); lo atrasado, en paquetes.
+        val newest = queue.newest() ?: return
+        if (batchEnabled && queue.size >= 2 && newest.timeMillis <= lastSentFix) {
+            val chunk = queue.popNewest(300)
+            sending = true
+            net.execute {
+                val status = runCatching { sendBatch(chunk) }.getOrDefault(-1)
+                main.post { finishedBatch(chunk, status) }
+            }
+            return
+        }
         val report = queue.popNewest() ?: return
         sending = true
         net.execute {
@@ -154,6 +171,7 @@ class Tracker(private val context: Context, private val sensors: SensorHub) {
         when {
             status in 200..299 -> {
                 lastReportAt = System.currentTimeMillis()
+                lastSentFix = maxOf(lastSentFix, report.timeMillis)
                 persist()
                 message = when {
                     !isTracking && queue.isEmpty() -> "Seguimiento detenido · todo enviado"
@@ -174,6 +192,50 @@ class Tracker(private val context: Context, private val sensors: SensorHub) {
                 retryNotBefore = System.currentTimeMillis() + 3000
                 message = "Sin conexión · ${queue.size} pendientes"
             }
+        }
+    }
+
+    private fun finishedBatch(chunk: List<Report>, status: Int) {
+        sending = false
+        when {
+            status in 200..299 -> {
+                persist()
+                message = if (queue.isEmpty()) "Datos guardados enviados" else "Recuperando datos guardados · quedan ${queue.size}"
+                pump()
+            }
+            status == 404 || status == 405 -> {
+                // Servidor sin lotes (o reloj no autorizado): de uno en uno, como antes.
+                chunk.forEach(queue::restore)
+                batchEnabled = false
+                pump()
+            }
+            else -> {
+                chunk.forEach(queue::restore)
+                persist()
+                retryNotBefore = System.currentTimeMillis() + 3000
+                message = "Sin conexión · ${queue.size} pendientes"
+            }
+        }
+    }
+
+    /** Lote de puntos atrasados a Track4Race (/api/l4r/batch); devuelve el código HTTP. */
+    private fun sendBatch(chunk: List<Report>): Int {
+        val body = org.json.JSONObject().apply {
+            put("device", deviceId)
+            put("reports", org.json.JSONArray().apply { chunk.forEach { put(it.batchJson()) } })
+        }.toString().toByteArray(Charsets.UTF_8)
+        val connection = URL(BuildConfig.API_BASE + "api/l4r/batch").openConnection() as HttpURLConnection
+        return try {
+            connection.requestMethod = "POST"
+            connection.doOutput = true
+            connection.connectTimeout = 8000
+            connection.readTimeout = 15000
+            connection.useCaches = false
+            connection.setRequestProperty("Content-Type", "application/json")
+            connection.outputStream.use { it.write(body) }
+            connection.responseCode
+        } finally {
+            connection.disconnect()
         }
     }
 
