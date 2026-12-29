@@ -66,7 +66,8 @@ class RiderAlert(private val app: L4RApp) {
 
     private fun onToggle() {
         val now = SystemClock.elapsedRealtime()
-        if (suppressed) return
+        // Solo con el seguimiento iniciado (en carrera).
+        if (suppressed || !app.tracker.isTracking) return
         if (now < cooldownUntil || state != State.IDLE && state != State.SENT && state != State.SEEN) return
         toggles.addLast(now)
         while (toggles.isNotEmpty() && now - toggles.first() > 1500) toggles.removeFirst()

@@ -77,6 +77,7 @@ class MainActivity : Activity() {
         } else setContentView(scroll)
         if (intent?.getBooleanExtra(EXTRA_MESSAGES, false) == true) screen = Screen.Messages
         if (intent?.getBooleanExtra(EXTRA_ALERT, false) == true) openAlert()
+        if (intent?.getBooleanExtra(EXTRA_POWER, false) == true) main.postDelayed({ powerOff() }, 300)
         // La alerta enciende la pantalla aunque el reloj esté bloqueado.
         if (Build.VERSION.SDK_INT >= 27) { setShowWhenLocked(true); setTurnScreenOn(true) }
         app.alert.onChange = { main.post { signature = ""; render() } }
@@ -87,6 +88,23 @@ class MainActivity : Activity() {
         screen = Screen.Alert
         signature = ""
         window.addFlags(android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+    }
+
+    /** Botón «Apagar el reloj» al final de las pantallas de inicio (no en carrera). */
+    private fun addPowerButton(root: LinearLayout) {
+        root.addView(text("⏻  Apagar el reloj", 14f, INK, bold = true).apply {
+            gravity = Gravity.CENTER; background = rounded(Color.WHITE, 12, stroke = LINE); minHeight = dp(44)
+            setOnClickListener { powerOff() }
+        }, margins(top = 18))
+    }
+
+    /** Abre el menú de apagar de Android (con el servicio de accesibilidad de la app). */
+    fun powerOff() {
+        powerOffUntil = System.currentTimeMillis() + 60_000
+        runCatching { stopLockTask() }
+        if (PowerMenuService.open()) return
+        android.widget.Toast.makeText(this, "Activa «Location4Race · Apagar» en Accesibilidad (solo una vez)", android.widget.Toast.LENGTH_LONG).show()
+        runCatching { startActivity(Intent(android.provider.Settings.ACTION_ACCESSIBILITY_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }
     }
 
     /** Botón lateral mantenido: se suelta la app fijada para que Android muestre su menú de apagar. */
@@ -161,6 +179,7 @@ class MainActivity : Activity() {
         super.onNewIntent(intent)
         if (intent.getBooleanExtra(EXTRA_MESSAGES, false)) show(Screen.Messages)
         if (intent.getBooleanExtra(EXTRA_ALERT, false)) { openAlert(); render() }
+        if (intent.getBooleanExtra(EXTRA_POWER, false)) powerOff()
     }
 
     override fun onResume() {
@@ -319,6 +338,7 @@ class MainActivity : Activity() {
             else app.tracker.message
         root.addView(text(status, 12f, MUTED).apply { gravity = Gravity.CENTER }, margins(top = 6))
 
+        addPowerButton(root)
         scroll.removeAllViews()
         scroll.addView(root)
         scroll.post { scroll.scrollTo(0, y) }
@@ -690,6 +710,7 @@ class MainActivity : Activity() {
                 setOnClickListener { if (active) askKioskPin { Kiosk.pause(this@MainActivity); signature = ""; render() } else { Kiosk.resume(this@MainActivity); signature = ""; render() } }
             }, margins(top = 6))
         }
+        addPowerButton(root)
         scroll.removeAllViews()
         scroll.addView(root)
     }
@@ -749,6 +770,7 @@ class MainActivity : Activity() {
         root.addView(card, margins(top = 14))
         root.addView(text("Entrega este identificador al administrador del equipo para que te dé de alta en Track4Race como corredor/a o como staff.", 13f, MUTED).apply { gravity = Gravity.CENTER }, margins(top = 14))
         root.addView(text(if (inbox.online) "Comprobando… cambiará sola al darte de alta" else "Sin conexión: se comprobará al recuperarla", 12f, MUTED).apply { gravity = Gravity.CENTER }, margins(top = 10))
+        addPowerButton(root)
         scroll.removeAllViews()
         scroll.addView(root)
     }
@@ -800,6 +822,7 @@ class MainActivity : Activity() {
             setOnClickListener { startPressed() }
         }, margins(top = 14))
         root.addView(text("Al iniciarlo, la dirección te ve en el mapa de Track4Race.", 12f, MUTED).apply { gravity = Gravity.CENTER }, margins(top = 6))
+        addPowerButton(root)
         scroll.removeAllViews()
         scroll.addView(root)
     }
@@ -1159,6 +1182,7 @@ class MainActivity : Activity() {
     companion object {
         const val EXTRA_MESSAGES = "open-messages"
         const val EXTRA_ALERT = "open-alert"
+        const val EXTRA_POWER = "power-off"
         private const val REQUEST_START = 1
         private const val REQUEST_SCAN = 2
         private const val REQUEST_MIC = 3

@@ -75,7 +75,7 @@ object Kiosk {
             dpm.addPersistentPreferredActivity(admin, home, ComponentName(activity, MainActivity::class.java))
         }
         // Fuera botones flotantes y menús de accesibilidad de otras apps (bola flotante, etc.).
-        runCatching { dpm.setPermittedAccessibilityServices(admin, emptyList()) }
+        runCatching { dpm.setPermittedAccessibilityServices(admin, listOf(activity.packageName)) }
         runCatching { dpm.setPermittedInputMethods(admin, null) }
         runCatching { dpm.setStatusBarDisabled(admin, true) }
         runCatching { dpm.setKeyguardDisabled(admin, true) }

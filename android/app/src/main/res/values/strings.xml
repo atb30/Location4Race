@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="power_service_description">Solo para mostrar el menú de apagar del reloj desde Location4Race.</string>
+    <string name="power_service_label">Location4Race · Apagar</string>
+</resources>
