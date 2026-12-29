@@ -103,7 +103,7 @@ class MainActivity : Activity() {
         powerOffUntil = System.currentTimeMillis() + 60_000
         runCatching { stopLockTask() }
         if (PowerMenuService.open()) return
-        android.widget.Toast.makeText(this, "Activa «Location4Race · Apagar» en Accesibilidad (solo una vez)", android.widget.Toast.LENGTH_LONG).show()
+        // Sin avisos flotantes aquí: Android no deja aceptar el permiso con algo encima de la pantalla.
         runCatching { startActivity(Intent(android.provider.Settings.ACTION_ACCESSIBILITY_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }
     }
 
