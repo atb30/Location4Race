@@ -56,6 +56,9 @@ object Kiosk {
             }
             dpm.addPersistentPreferredActivity(admin, home, ComponentName(activity, MainActivity::class.java))
         }
+        // Fuera botones flotantes y menús de accesibilidad de otras apps (bola flotante, etc.).
+        runCatching { dpm.setPermittedAccessibilityServices(admin, emptyList()) }
+        runCatching { dpm.setPermittedInputMethods(admin, null) }
         runCatching { dpm.setStatusBarDisabled(admin, true) }
         runCatching { dpm.setKeyguardDisabled(admin, true) }
         for (r in listOf(UserManager.DISALLOW_SAFE_BOOT, UserManager.DISALLOW_ADD_USER, UserManager.DISALLOW_FACTORY_RESET)) {
@@ -72,6 +75,7 @@ object Kiosk {
         val admin = admin(activity)
         runCatching { activity.stopLockTask() }
         runCatching { dpm.clearPackagePersistentPreferredActivities(admin, activity.packageName) }
+        runCatching { dpm.setPermittedAccessibilityServices(admin, null) }
         runCatching { dpm.setStatusBarDisabled(admin, false) }
         runCatching { dpm.setKeyguardDisabled(admin, false) }
         runCatching { dpm.clearUserRestriction(admin, UserManager.DISALLOW_FACTORY_RESET) }
