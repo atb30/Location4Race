@@ -29,6 +29,7 @@ import android.view.View
 import android.view.inputmethod.EditorInfo
 import android.widget.EditText
 import android.widget.LinearLayout
+import android.widget.FrameLayout
 import android.widget.ScrollView
 import android.widget.TextView
 import android.widget.Toast
@@ -68,8 +69,31 @@ class MainActivity : Activity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         scroll = ScrollView(this).apply { setBackgroundColor(GROUND); isFillViewport = true }
-        setContentView(scroll)
+        // Pantalla de inicio con la M de Mirat, 1,5 s al abrir la app.
+        if (savedInstanceState == null) {
+            setContentView(splashView())
+            main.postDelayed({ setContentView(scroll); signature = ""; render() }, 1500)
+        } else setContentView(scroll)
         if (intent?.getBooleanExtra(EXTRA_MESSAGES, false) == true) screen = Screen.Messages
+    }
+
+    /** M de Mirat a pantalla completa (se cambia por el logo cuando lo tengamos). */
+    private fun splashView(): View = FrameLayout(this).apply {
+        setBackgroundColor(NAVY)
+        addView(TextView(this@MainActivity).apply {
+            text = "M"
+            setTextColor(Color.WHITE)
+            textSize = 110f
+            typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD_ITALIC)
+            gravity = Gravity.CENTER
+        }, FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT))
+        addView(TextView(this@MainActivity).apply {
+            text = "MIRAT SALAMANCA"
+            setTextColor(0xCCFFFFFF.toInt())
+            textSize = 12f
+            letterSpacing = 0.2f
+            gravity = Gravity.CENTER
+        }, FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.WRAP_CONTENT, Gravity.BOTTOM).apply { bottomMargin = dp(36) })
     }
 
     override fun onNewIntent(intent: Intent) {
@@ -79,6 +103,7 @@ class MainActivity : Activity() {
 
     override fun onResume() {
         super.onResume()
+        Kiosk.apply(this) // modo reloj del equipo, si está activado en este reloj
         main.post(refresher)
     }
 
@@ -551,8 +576,36 @@ class MainActivity : Activity() {
             gravity = Gravity.CENTER; background = rounded(Color.WHITE, 12, stroke = LINE); minHeight = dp(42)
             setOnClickListener { probe.clear() }
         }, margins(top = 12))
+
+        // Modo reloj del equipo (solo si la app es la propietaria del reloj).
+        if (Kiosk.isOwner(this)) {
+            val active = Kiosk.isActive(this)
+            root.addView(text("Modo reloj del equipo: " + if (active) "activado" else "en pausa", 13f, if (active) GREEN else AMBER, bold = true), margins(top = 16))
+            root.addView(text(if (active) "Salir del modo reloj del equipo" else "Volver al modo reloj del equipo", 14f, Color.WHITE, bold = true).apply {
+                gravity = Gravity.CENTER; background = rounded(if (active) RED else NAVY, 12); minHeight = dp(42)
+                setOnClickListener { if (active) askKioskPin { Kiosk.pause(this@MainActivity); signature = ""; render() } else { Kiosk.resume(this@MainActivity); signature = ""; render() } }
+            }, margins(top = 6))
+        }
         scroll.removeAllViews()
         scroll.addView(root)
+    }
+
+    /** Código del equipo para salir del modo reloj del equipo. */
+    private fun askKioskPin(onOk: () -> Unit) {
+        val input = android.widget.EditText(this).apply {
+            inputType = android.text.InputType.TYPE_CLASS_NUMBER or android.text.InputType.TYPE_NUMBER_VARIATION_PASSWORD
+            hint = "Código"
+            gravity = Gravity.CENTER
+        }
+        android.app.AlertDialog.Builder(this)
+            .setTitle("Código del equipo")
+            .setView(input)
+            .setPositiveButton("Salir") { _, _ ->
+                if (input.text.toString() == Kiosk.EXIT_PIN) onOk()
+                else android.widget.Toast.makeText(this, "Código incorrecto", android.widget.Toast.LENGTH_SHORT).show()
+            }
+            .setNegativeButton("Cancelar", null)
+            .show()
     }
 
     // ---------------------------------------------------------------- Sin dar de alta
