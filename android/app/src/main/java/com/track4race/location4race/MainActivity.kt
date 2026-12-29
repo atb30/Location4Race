@@ -90,6 +90,40 @@ class MainActivity : Activity() {
         window.addFlags(android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
     }
 
+    /** Botón rojo: se mantiene pulsado 3 s (con cuenta atrás y vibración) para enviar la alerta. */
+    @SuppressLint("ClickableViewAccessibility")
+    private fun alertHoldButton(): View {
+        val idle = "⚠  ALERTA\nmantén pulsado 3 s"
+        val button = text(idle, 18f, Color.WHITE, bold = true).apply {
+            gravity = Gravity.CENTER; background = rounded(RED, 24); minHeight = dp(84)
+        }
+        var downAt = 0L
+        val tick = object : Runnable {
+            override fun run() {
+                if (downAt == 0L) return
+                val held = SystemClock.elapsedRealtime() - downAt
+                if (held >= 3000) {
+                    downAt = 0L
+                    button.text = idle
+                    app.alert.sendNow()
+                    show(Screen.Alert)
+                    return
+                }
+                button.text = "⚠  ALERTA\nsuelta para cancelar · ${3 - held / 1000}"
+                button.performHapticFeedback(android.view.HapticFeedbackConstants.KEYBOARD_TAP)
+                main.postDelayed(this, 250)
+            }
+        }
+        button.setOnTouchListener { v, e ->
+            when (e.actionMasked) {
+                MotionEvent.ACTION_DOWN -> { downAt = SystemClock.elapsedRealtime(); v.alpha = 0.8f; main.post(tick) }
+                MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> { downAt = 0L; v.alpha = 1f; button.text = idle; main.removeCallbacks(tick) }
+            }
+            true
+        }
+        return button
+    }
+
     /** Botón «Apagar el reloj» al final de las pantallas de inicio (no en carrera). */
     private fun addPowerButton(root: LinearLayout) {
         root.addView(text("⏻  Apagar el reloj", 14f, INK, bold = true).apply {
@@ -575,6 +609,9 @@ class MainActivity : Activity() {
         racePower = text("—", 56f, Color.WHITE, bold = true)
         powerCard.addView(racePower)
         root.addView(powerCard, margins(top = 10))
+
+        // Botón rojo de ALERTA: mantenerlo pulsado 3 s avisa al equipo en Track for Race.
+        root.addView(alertHoldButton(), margins(top = 10))
 
         val tiles = row()
         fun tile(label: String, color: Int): TextView {

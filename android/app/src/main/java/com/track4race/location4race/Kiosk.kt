@@ -48,6 +48,13 @@ object Kiosk {
 
     fun pin(activity: Activity) {
         prefs(activity).edit().putBoolean("pinned", true).apply()
+        lockIfNeeded(activity)
+    }
+
+    /** Solo fija si no lo está ya: así Android no repite el cartel de «pantalla fijada» cada vez que se enciende la pantalla. */
+    private fun lockIfNeeded(activity: Activity) {
+        val am = activity.getSystemService(Context.ACTIVITY_SERVICE) as android.app.ActivityManager
+        if (am.lockTaskModeState != android.app.ActivityManager.LOCK_TASK_MODE_NONE) return
         runCatching { activity.startLockTask() }
     }
 
@@ -58,7 +65,7 @@ object Kiosk {
 
     /** Aplica las restricciones y fija la app. Llamar en onResume. */
     fun apply(activity: Activity) {
-        if (isPinned(activity)) { runCatching { activity.startLockTask() }; return }
+        if (isPinned(activity)) { lockIfNeeded(activity); return }
         if (!isActive(activity)) return
         val dpm = dpm(activity)
         val admin = admin(activity)
@@ -82,7 +89,7 @@ object Kiosk {
         for (r in listOf(UserManager.DISALLOW_SAFE_BOOT, UserManager.DISALLOW_ADD_USER, UserManager.DISALLOW_FACTORY_RESET)) {
             runCatching { dpm.addUserRestriction(admin, r) }
         }
-        runCatching { activity.startLockTask() }
+        lockIfNeeded(activity)
     }
 
     /** Sale del quiosco (staff, con código). Se vuelve a activar con [resume]. */

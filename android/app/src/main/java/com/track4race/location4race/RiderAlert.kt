@@ -89,6 +89,15 @@ class RiderAlert(private val app: L4RApp) {
         onChange?.invoke()
     }
 
+    /** Botón rojo mantenido 3 s: se envía ya, sin cuenta atrás (ya ha sido a propósito). */
+    fun sendNow() {
+        if (state == State.SENDING) return
+        main.removeCallbacks(fire)
+        state = State.COUNTDOWN
+        vibrate(longArrayOf(0, 500))
+        main.post(fire)
+    }
+
     fun cancel() {
         if (state != State.COUNTDOWN) return
         main.removeCallbacks(fire)
