@@ -261,6 +261,9 @@ class MainActivity : Activity() {
         if (next is Screen.Messages) { app.inbox.viewing = true; app.inbox.markAllRead(); app.inbox.clearNotification() }
         if (screen is Screen.ButtonTest && next !is Screen.ButtonTest) { probe.stop(); probe.onChange = null; gps.onChange = null }
         app.alert.suppressed = next is Screen.ButtonTest
+        // En la pantalla escondida la pantalla no se apaga (para ver cómo coge satélites).
+        if (next is Screen.ButtonTest) window.addFlags(android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+        else if (screen is Screen.ButtonTest) window.clearFlags(android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         if (next is Screen.ButtonTest) { gps.start(); gps.onChange = { main.post { signature = ""; render() } } }
         if (next is Screen.ButtonTest) { probe.start(); probe.onChange = { main.post { signature = ""; render() } } }
         screen = next
