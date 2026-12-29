@@ -551,7 +551,7 @@ class MainActivity : Activity() {
     }
 
     private fun renderButtonTest() {
-        val sig = "buttons|${probe.entries.size}|${probe.entries.firstOrNull()}|${updater.state}|${updater.detail}"
+        val sig = "buttons|${probe.entries.size}|${probe.entries.firstOrNull()}|${updater.state}|${updater.detail}|${Kiosk.isPinned(this)}|${Kiosk.isActive(this)}"
         if (sig == signature) return
         signature = sig
         val root = column(padding = 12)
@@ -598,6 +598,20 @@ class MainActivity : Activity() {
             gravity = Gravity.CENTER; background = rounded(NAVY, 12); minHeight = dp(42)
             setOnClickListener { updater.checkAndInstall() }
         }, margins(top = 6))
+
+        // Sin cable: fijar la app con la función de Android «fijar pantalla».
+        if (!Kiosk.isOwner(this)) {
+            val pinned = Kiosk.isPinned(this)
+            root.addView(text("Modo reloj del equipo (sin cable): " + if (pinned) "activado" else "desactivado", 13f, if (pinned) GREEN else MUTED, bold = true), margins(top = 16))
+            root.addView(text(if (pinned) "Salir del modo reloj del equipo" else "Activar modo reloj del equipo", 14f, Color.WHITE, bold = true).apply {
+                gravity = Gravity.CENTER; background = rounded(if (pinned) RED else NAVY, 12); minHeight = dp(42)
+                setOnClickListener {
+                    if (pinned) askKioskPin { Kiosk.unpin(this@MainActivity); signature = ""; render() }
+                    else { Kiosk.pin(this@MainActivity); signature = ""; render() }
+                }
+            }, margins(top = 6))
+            root.addView(text("Android preguntará si quieres fijar la app: acepta. Para que al encender salga Location4Race, elígela como pantalla de inicio «Siempre».", 12f, MUTED), margins(top = 4))
+        }
 
         // Modo reloj del equipo (solo si la app es la propietaria del reloj).
         if (Kiosk.isOwner(this)) {

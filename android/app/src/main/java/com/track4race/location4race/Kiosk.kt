@@ -39,8 +39,26 @@ object Kiosk {
 
     fun isActive(ctx: Context) = isOwner(ctx) && !isPaused(ctx)
 
+    /**
+     * Sin cable (la app no es la dueña del reloj): «fijar pantalla» de Android.
+     * Android pregunta una vez «¿Fijar la app?» y luego no deja salir de ella;
+     * solo se sale desde la pantalla escondida con el código.
+     */
+    fun isPinned(ctx: Context) = !isOwner(ctx) && prefs(ctx).getBoolean("pinned", false)
+
+    fun pin(activity: Activity) {
+        prefs(activity).edit().putBoolean("pinned", true).apply()
+        runCatching { activity.startLockTask() }
+    }
+
+    fun unpin(activity: Activity) {
+        prefs(activity).edit().putBoolean("pinned", false).apply()
+        runCatching { activity.stopLockTask() }
+    }
+
     /** Aplica las restricciones y fija la app. Llamar en onResume. */
     fun apply(activity: Activity) {
+        if (isPinned(activity)) { runCatching { activity.startLockTask() }; return }
         if (!isActive(activity)) return
         val dpm = dpm(activity)
         val admin = admin(activity)
