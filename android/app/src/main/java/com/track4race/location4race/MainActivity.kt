@@ -69,31 +69,34 @@ class MainActivity : Activity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         scroll = ScrollView(this).apply { setBackgroundColor(GROUND); isFillViewport = true }
-        // Pantalla de inicio con la M de Mirat, 1,5 s al abrir la app.
+        // Pantalla de inicio con el logo de Mirat y la corredora del reloj, 2,5 s al abrir la app.
         if (savedInstanceState == null) {
             setContentView(splashView())
-            main.postDelayed({ setContentView(scroll); signature = ""; render() }, 1500)
+            main.postDelayed({ setContentView(scroll); signature = ""; render() }, 2500)
         } else setContentView(scroll)
         if (intent?.getBooleanExtra(EXTRA_MESSAGES, false) == true) screen = Screen.Messages
     }
 
-    /** M de Mirat a pantalla completa (se cambia por el logo cuando lo tengamos). */
-    private fun splashView(): View = FrameLayout(this).apply {
-        setBackgroundColor(NAVY)
+    /** Arranque: logo de Mirat Salamanca y el nombre de la corredora asignada a este reloj. */
+    private fun splashView(): View = LinearLayout(this).apply {
+        orientation = LinearLayout.VERTICAL
+        gravity = Gravity.CENTER
+        setBackgroundColor(Color.BLACK) // pantalla AMOLED: negro gasta menos batería
+        setPadding(dp(18), dp(18), dp(18), dp(18))
+        addView(android.widget.ImageView(this@MainActivity).apply {
+            setImageResource(R.drawable.mirat_logo)
+            adjustViewBounds = true
+            scaleType = android.widget.ImageView.ScaleType.FIT_CENTER
+        }, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f))
+        val name = app.inbox.memberName.trim()
         addView(TextView(this@MainActivity).apply {
-            text = "M"
+            text = if (name.isNotEmpty()) name else "Location4Race"
             setTextColor(Color.WHITE)
-            textSize = 110f
-            typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD_ITALIC)
+            textSize = if (name.isNotEmpty()) 20f else 14f
+            typeface = Typeface.DEFAULT_BOLD
             gravity = Gravity.CENTER
-        }, FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT))
-        addView(TextView(this@MainActivity).apply {
-            text = "MIRAT SALAMANCA"
-            setTextColor(0xCCFFFFFF.toInt())
-            textSize = 12f
-            letterSpacing = 0.2f
-            gravity = Gravity.CENTER
-        }, FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.WRAP_CONTENT, Gravity.BOTTOM).apply { bottomMargin = dp(36) })
+            maxLines = 2
+        }, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { topMargin = dp(10) })
     }
 
     override fun onNewIntent(intent: Intent) {
