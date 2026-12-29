@@ -41,6 +41,7 @@ class Tracker(private val context: Context, private val sensors: SensorHub) {
     var lastReportAt: Long? = null
         private set
     var lastFix: Location? = null
+    private var lastGood: Location? = null
         private set
     val pendingCount get() = queue.size
 
@@ -114,7 +115,13 @@ class Tracker(private val context: Context, private val sensors: SensorHub) {
         val now = System.currentTimeMillis()
         val speed = if (location.hasSpeed()) location.speed.toDouble() else -1.0
         isMoving = MotionPolicy.isMoving(maxOf(0.0, speed), isMoving)
-        if (location.hasAccuracy() && location.accuracy > 100) return
+        // Puntos malos fuera: precisión peor de 50 m o un salto imposible (> 130 km/h) desde el último bueno.
+        if (location.hasAccuracy() && location.accuracy > 50) return
+        lastGood?.let { prev ->
+            val dt = (location.time - prev.time) / 1000.0
+            if (dt > 0 && prev.distanceTo(location) / dt > 36.0 && dt < 120) return
+        }
+        lastGood = location
         val interval = MotionPolicy.intervalSeconds(isMoving) * 1000
         if (lastAttempt != 0L && now - lastAttempt < interval - 250) return
         lastAttempt = now

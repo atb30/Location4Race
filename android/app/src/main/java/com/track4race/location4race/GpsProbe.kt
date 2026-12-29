@@ -50,6 +50,20 @@ class GpsProbe(private val context: Context) {
         runCatching { last = lm.getLastKnownLocation(LocationManager.GPS_PROVIDER) }
     }
 
+    /**
+     * AGPS: pide a Android descargar por datos la hora exacta y la posición de
+     * los satélites. El primer punto llega mucho antes (no todos los relojes lo admiten).
+     */
+    fun injectAssistance(): Boolean {
+        var ok = false
+        for (cmd in listOf("force_time_injection", "force_xtra_injection", "force_psds_injection")) {
+            if (runCatching { lm.sendExtraCommand(LocationManager.GPS_PROVIDER, cmd, Bundle()) }.getOrDefault(false)) ok = true
+        }
+        lastInjection = System.currentTimeMillis()
+        return ok
+    }
+    var lastInjection = 0L; private set
+
     fun stop() {
         if (!running) return
         running = false

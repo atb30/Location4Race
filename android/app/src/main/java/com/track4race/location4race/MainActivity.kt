@@ -234,6 +234,10 @@ class MainActivity : Activity() {
         if (System.currentTimeMillis() > powerOffUntil) Kiosk.apply(this)
         updater.onChange = { signature = ""; render() }
         updater.autoCheck(app.tracker.isTracking)
+        // GPS encendido desde que se abre la app, para que al empezar ya tenga satélites;
+        // y precarga AGPS al abrir (como mucho cada 2 h).
+        gps.start()
+        if (System.currentTimeMillis() - gps.lastInjection > 2 * 3600_000L) gps.injectAssistance()
         main.post(refresher)
     }
 
@@ -241,6 +245,7 @@ class MainActivity : Activity() {
         if (voice.isRecording) { voice.cancel(); talkButtons.clear() }
         main.removeCallbacks(refresher)
         if (screen is Screen.Pair) app.sensors.stopScan()
+        gps.stop() // con la pantalla apagada, el GPS solo lo usa el seguimiento
         super.onPause()
     }
 
@@ -254,7 +259,7 @@ class MainActivity : Activity() {
         if (screen is Screen.Pair && next !is Screen.Pair) app.sensors.stopScan()
         if (screen is Screen.Messages && next !is Screen.Messages) { app.inbox.viewing = false; app.inbox.stopPlaying() }
         if (next is Screen.Messages) { app.inbox.viewing = true; app.inbox.markAllRead(); app.inbox.clearNotification() }
-        if (screen is Screen.ButtonTest && next !is Screen.ButtonTest) { probe.stop(); probe.onChange = null; gps.stop(); gps.onChange = null }
+        if (screen is Screen.ButtonTest && next !is Screen.ButtonTest) { probe.stop(); probe.onChange = null; gps.onChange = null }
         app.alert.suppressed = next is Screen.ButtonTest
         if (next is Screen.ButtonTest) { gps.start(); gps.onChange = { main.post { signature = ""; render() } } }
         if (next is Screen.ButtonTest) { probe.start(); probe.onChange = { main.post { signature = ""; render() } } }
@@ -733,6 +738,13 @@ class MainActivity : Activity() {
                 if (gps.inView == 0) g.addView(text("No ve ningún satélite: sal al exterior, lejos de edificios", 12f, MUTED))
             }
         }
+        g.addView(text("Precargar GPS (AGPS)", 14f, Color.WHITE, bold = true).apply {
+            gravity = Gravity.CENTER; background = rounded(NAVY, 12); minHeight = dp(40)
+            setOnClickListener {
+                val ok = gps.injectAssistance()
+                android.widget.Toast.makeText(this@MainActivity, if (ok) "Precarga pedida: espera 30 s al aire libre" else "Este reloj no admite la precarga", android.widget.Toast.LENGTH_SHORT).show()
+            }
+        }, margins(top = 6))
         val sent = app.tracker.lastReportAt
         g.addView(text("Envío al servidor: " + if (sent == null) "aún nada" else "hace ${(System.currentTimeMillis() - sent) / 1000} s", 13f, if (sent != null) GREEN else MUTED), margins(top = 4))
         root.addView(g, margins(top = 12))
