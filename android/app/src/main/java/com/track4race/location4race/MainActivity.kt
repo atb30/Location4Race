@@ -107,6 +107,8 @@ class MainActivity : Activity() {
     override fun onResume() {
         super.onResume()
         Kiosk.apply(this) // modo reloj del equipo, si está activado en este reloj
+        updater.onChange = { signature = ""; render() }
+        updater.autoCheck(app.tracker.isTracking)
         main.post(refresher)
     }
 
@@ -517,6 +519,7 @@ class MainActivity : Activity() {
     // ---------------------------------------------------------------- Prueba de botones (pantalla escondida)
 
     private val probe by lazy { ButtonProbe(applicationContext) }
+    private val updater by lazy { Updater(applicationContext) }
 
     /** Mantener pulsado 3 s el título abre la prueba de botones. */
     @SuppressLint("ClickableViewAccessibility")
@@ -548,7 +551,7 @@ class MainActivity : Activity() {
     }
 
     private fun renderButtonTest() {
-        val sig = "buttons|${probe.entries.size}|${probe.entries.firstOrNull()}"
+        val sig = "buttons|${probe.entries.size}|${probe.entries.firstOrNull()}|${updater.state}|${updater.detail}"
         if (sig == signature) return
         signature = sig
         val root = column(padding = 12)
@@ -579,6 +582,22 @@ class MainActivity : Activity() {
             gravity = Gravity.CENTER; background = rounded(Color.WHITE, 12, stroke = LINE); minHeight = dp(42)
             setOnClickListener { probe.clear() }
         }, margins(top = 12))
+
+        // Actualizar la app desde GitHub (sin navegador).
+        val upText = when (updater.state) {
+            Updater.State.CHECKING -> "Buscando actualización…"
+            Updater.State.DOWNLOADING -> "Descargando versión ${updater.latest}…"
+            Updater.State.INSTALLING -> "Instalando… la app se reiniciará sola"
+            Updater.State.UP_TO_DATE -> "Ya tienes la última versión"
+            Updater.State.ERROR -> "No se pudo actualizar: ${updater.detail}"
+            Updater.State.IDLE -> updater.detail
+        }
+        root.addView(text("Versión instalada: ${updater.current}", 13f, MUTED), margins(top = 16))
+        if (upText.isNotEmpty()) root.addView(text(upText, 13f, if (updater.state == Updater.State.ERROR) RED else INK, bold = true), margins(top = 4))
+        root.addView(text("Buscar actualización", 14f, Color.WHITE, bold = true).apply {
+            gravity = Gravity.CENTER; background = rounded(NAVY, 12); minHeight = dp(42)
+            setOnClickListener { updater.checkAndInstall() }
+        }, margins(top = 6))
 
         // Modo reloj del equipo (solo si la app es la propietaria del reloj).
         if (Kiosk.isOwner(this)) {

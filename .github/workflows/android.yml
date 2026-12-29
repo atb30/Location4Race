@@ -53,10 +53,12 @@ jobs:
       # Enlace fijo para descargar desde el navegador del reloj:
       # https://github.com/atb30/Location4Race/releases/download/android-latest/Location4Race.apk
       - name: Publicar descarga
-        if: github.ref == 'refs/heads/main' || github.event_name == 'workflow_dispatch'
+        if: github.ref == 'refs/heads/main' || github.ref == 'refs/heads/feature/android-watch' || github.event_name == 'workflow_dispatch'
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           cp "$RUNNER_TEMP/Location4Race-${GITHUB_RUN_NUMBER}.apk" "$RUNNER_TEMP/Location4Race.apk"
           gh release view android-latest >/dev/null 2>&1 || gh release create android-latest --prerelease --title "Location4Race para reloj Android" --notes "APK para instalar en el reloj. Se actualiza con cada compilación."
-          gh release upload android-latest "$RUNNER_TEMP/Location4Race.apk" --clobber
+          # Versión publicada: la app del reloj la consulta para actualizarse sola.
+          echo "{\"versionCode\": ${GITHUB_RUN_NUMBER}}" > "$RUNNER_TEMP/version.json"
+          gh release upload android-latest "$RUNNER_TEMP/Location4Race.apk" "$RUNNER_TEMP/version.json" --clobber
