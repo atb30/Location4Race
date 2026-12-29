@@ -48,6 +48,7 @@ class MainActivity : Activity() {
         object Race : Screen()
         object Messages : Screen()
         object ButtonTest : Screen()
+        object Alert : Screen()
     }
 
     private val app get() = application as L4RApp
@@ -75,6 +76,63 @@ class MainActivity : Activity() {
             main.postDelayed({ setContentView(scroll); signature = ""; render() }, 2500)
         } else setContentView(scroll)
         if (intent?.getBooleanExtra(EXTRA_MESSAGES, false) == true) screen = Screen.Messages
+        if (intent?.getBooleanExtra(EXTRA_ALERT, false) == true) openAlert()
+        // La alerta enciende la pantalla aunque el reloj esté bloqueado.
+        if (Build.VERSION.SDK_INT >= 27) { setShowWhenLocked(true); setTurnScreenOn(true) }
+        app.alert.onChange = { main.post { signature = ""; render() } }
+        app.alert.onPowerMenu = { releaseForPowerOff() }
+    }
+
+    private fun openAlert() {
+        screen = Screen.Alert
+        signature = ""
+        window.addFlags(android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+    }
+
+    /** Botón lateral mantenido: se suelta la app fijada para que Android muestre su menú de apagar. */
+    private var powerOffUntil = 0L
+    private fun releaseForPowerOff() {
+        if (!Kiosk.isPinned(this) && !Kiosk.isActive(this)) return
+        powerOffUntil = System.currentTimeMillis() + 60_000
+        runCatching { stopLockTask() }
+        android.widget.Toast.makeText(this, "Vuelve a mantener pulsado el botón para apagar", android.widget.Toast.LENGTH_LONG).show()
+    }
+
+    /** Pantalla roja de la alerta: cuenta atrás con Cancelar, luego estado del envío. */
+    private fun renderAlert() {
+        val a = app.alert
+        val left = ((a.countdownEndsAt - System.currentTimeMillis()) / 1000).coerceAtLeast(0)
+        val sig = "alert|${a.state}|$left"
+        if (sig == signature) return
+        signature = sig
+        val root = column(padding = 16).apply { gravity = Gravity.CENTER; setBackgroundColor(if (a.state == RiderAlert.State.SEEN) GREEN else RED) }
+        val title = when (a.state) {
+            RiderAlert.State.COUNTDOWN -> "ALERTA en $left s"
+            RiderAlert.State.SENDING -> "Enviando alerta…"
+            RiderAlert.State.SENT -> "Alerta enviada"
+            RiderAlert.State.SEEN -> "El equipo la ha visto"
+            RiderAlert.State.IDLE -> "Alerta cancelada"
+        }
+        root.addView(text(title, 24f, Color.WHITE, bold = true).apply { gravity = Gravity.CENTER }, margins(top = 8))
+        val sub = when (a.state) {
+            RiderAlert.State.COUNTDOWN -> "Se avisará al equipo con tu posición"
+            RiderAlert.State.SENDING -> "Sin cobertura se reintenta sola"
+            RiderAlert.State.SENT -> "Espera, el coche está avisado"
+            RiderAlert.State.SEEN -> "Vienen hacia ti"
+            RiderAlert.State.IDLE -> ""
+        }
+        if (sub.isNotEmpty()) root.addView(text(sub, 14f, Color.WHITE).apply { gravity = Gravity.CENTER }, margins(top = 6))
+        val button = when (a.state) {
+            RiderAlert.State.COUNTDOWN -> "Cancelar" to { a.cancel(); show(Screen.Home) }
+            RiderAlert.State.SENT, RiderAlert.State.SEEN -> "Cerrar" to { a.dismiss(); show(if (app.tracker.isTracking) Screen.Race else Screen.Home) }
+            else -> null
+        }
+        if (button != null) root.addView(text(button.first, 18f, if (a.state == RiderAlert.State.SEEN) GREEN else RED, bold = true).apply {
+            gravity = Gravity.CENTER; background = rounded(Color.WHITE, 16); minHeight = dp(56)
+            setOnClickListener { button.second() }
+        }, margins(top = 18))
+        scroll.removeAllViews()
+        scroll.addView(root)
     }
 
     /** Arranque: logo de Mirat Salamanca y el nombre de la corredora asignada a este reloj. */
@@ -102,11 +160,13 @@ class MainActivity : Activity() {
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         if (intent.getBooleanExtra(EXTRA_MESSAGES, false)) show(Screen.Messages)
+        if (intent.getBooleanExtra(EXTRA_ALERT, false)) { openAlert(); render() }
     }
 
     override fun onResume() {
         super.onResume()
-        Kiosk.apply(this) // modo reloj del equipo, si está activado en este reloj
+        // Modo reloj del equipo, si está activado (salvo el minuto para apagar con el botón).
+        if (System.currentTimeMillis() > powerOffUntil) Kiosk.apply(this)
         updater.onChange = { signature = ""; render() }
         updater.autoCheck(app.tracker.isTracking)
         main.post(refresher)
@@ -130,6 +190,7 @@ class MainActivity : Activity() {
         if (screen is Screen.Messages && next !is Screen.Messages) { app.inbox.viewing = false; app.inbox.stopPlaying() }
         if (next is Screen.Messages) { app.inbox.viewing = true; app.inbox.markAllRead(); app.inbox.clearNotification() }
         if (screen is Screen.ButtonTest && next !is Screen.ButtonTest) { probe.stop(); probe.onChange = null }
+        app.alert.suppressed = next is Screen.ButtonTest
         if (next is Screen.ButtonTest) { probe.start(); probe.onChange = { main.post { signature = ""; render() } } }
         screen = next
         signature = ""
@@ -141,7 +202,8 @@ class MainActivity : Activity() {
         // Mientras se graba no se redibuja la pantalla (se perdería el dedo sobre el botón).
         if (voice.isRecording) { updateRecording(); return }
         if (screen is Screen.Messages && !app.inbox.viewing) { app.inbox.viewing = true; app.inbox.markAllRead() }
-        if (screen !is Screen.Messages && screen !is Screen.ButtonTest) {
+        if (screen is Screen.Alert && app.alert.state == RiderAlert.State.IDLE) screen = Screen.Home
+        if (screen !is Screen.Messages && screen !is Screen.ButtonTest && screen !is Screen.Alert) {
             if (app.tracker.isTracking && screen !is Screen.Race) screen = Screen.Race
             if (!app.tracker.isTracking && screen is Screen.Race) screen = Screen.Home
         }
@@ -151,6 +213,7 @@ class MainActivity : Activity() {
         when (val s = screen) {
             Screen.Messages -> renderMessages()
             Screen.ButtonTest -> renderButtonTest()
+            Screen.Alert -> renderAlert()
             Screen.Home -> when {
                 staff -> renderStaffHome()
                 pending -> renderPending()
@@ -1095,6 +1158,7 @@ class MainActivity : Activity() {
 
     companion object {
         const val EXTRA_MESSAGES = "open-messages"
+        const val EXTRA_ALERT = "open-alert"
         private const val REQUEST_START = 1
         private const val REQUEST_SCAN = 2
         private const val REQUEST_MIC = 3

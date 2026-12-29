@@ -16,6 +16,8 @@ class L4RApp : Application() {
         private set
     lateinit var inbox: StaffInbox
         private set
+    lateinit var alert: RiderAlert
+        private set
 
     private val main = Handler(Looper.getMainLooper())
     private var ticks = 0
@@ -36,6 +38,7 @@ class L4RApp : Application() {
         tracker = Tracker(this, sensors)
         remote = RemoteControl(sensors, tracker)
         inbox = StaffInbox(this, tracker)
+        alert = RiderAlert(this).also { it.start() }
         main.postDelayed(ticker, 1000)
         // Si la app se cerró en mitad de una salida, la reanuda.
         if (tracker.wantsTracking && tracker.hasLocationPermission()) startTracking()
