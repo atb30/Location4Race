@@ -737,6 +737,19 @@ class MainActivity : Activity() {
             }
         }, margins(top = 6))
 
+        // Wi-Fi y Ajustes sin salir del modo reloj del equipo.
+        val sys = row()
+        listOf("Wi-Fi" to android.provider.Settings.ACTION_WIFI_SETTINGS, "Ajustes" to android.provider.Settings.ACTION_SETTINGS).forEach { (label, action) ->
+            sys.addView(text(label, 14f, NAVY, bold = true).apply {
+                gravity = Gravity.CENTER; background = rounded(Color.WHITE, 12, stroke = LINE); minHeight = dp(44)
+                setOnClickListener {
+                    if (Kiosk.isPinned(this@MainActivity) || Kiosk.isActive(this@MainActivity)) askKioskPin { openSystemScreen(action) }
+                    else openSystemScreen(action)
+                }
+            }, LinearLayout.LayoutParams(0, wrap(), 1f).apply { if (sys.childCount > 0) leftMargin = dp(8) })
+        }
+        root.addView(sys, margins(top = 16))
+
         // Sin cable: fijar la app con la función de Android «fijar pantalla».
         if (!Kiosk.isOwner(this)) {
             val pinned = Kiosk.isPinned(this)
@@ -765,22 +778,45 @@ class MainActivity : Activity() {
         scroll.addView(root)
     }
 
-    /** Código del equipo para salir del modo reloj del equipo. */
+    /** Código del equipo con teclado propio (en el reloj el teclado de Android no siempre sale). */
     private fun askKioskPin(onOk: () -> Unit) {
-        val input = android.widget.EditText(this).apply {
-            inputType = android.text.InputType.TYPE_CLASS_NUMBER or android.text.InputType.TYPE_NUMBER_VARIATION_PASSWORD
-            hint = "Código"
-            gravity = Gravity.CENTER
-        }
-        android.app.AlertDialog.Builder(this)
-            .setTitle("Código del equipo")
-            .setView(input)
-            .setPositiveButton("Salir") { _, _ ->
-                if (input.text.toString() == Kiosk.EXIT_PIN) onOk()
-                else android.widget.Toast.makeText(this, "Código incorrecto", android.widget.Toast.LENGTH_SHORT).show()
+        var code = ""
+        val display = text("····", 26f, INK, bold = true).apply { gravity = Gravity.CENTER; letterSpacing = 0.3f }
+        val box = column(padding = 8)
+        box.addView(display, margins())
+        lateinit var dialog: android.app.AlertDialog
+        fun refresh() { display.text = if (code.isEmpty()) "····" else "•".repeat(code.length) }
+        val keys = listOf("1", "2", "3", "4", "5", "6", "7", "8", "9", "⌫", "0", "OK")
+        keys.chunked(3).forEach { rowKeys ->
+            val r = row()
+            rowKeys.forEach { k ->
+                r.addView(text(k, 20f, if (k == "OK") Color.WHITE else INK, bold = true).apply {
+                    gravity = Gravity.CENTER; minHeight = dp(46)
+                    background = rounded(if (k == "OK") NAVY else Color.WHITE, 12, stroke = LINE)
+                    setOnClickListener {
+                        when (k) {
+                            "⌫" -> code = code.dropLast(1)
+                            "OK" -> {
+                                if (code == Kiosk.EXIT_PIN) { dialog.dismiss(); onOk() }
+                                else { code = ""; display.text = "Código incorrecto"; return@setOnClickListener }
+                            }
+                            else -> if (code.length < 6) code += k
+                        }
+                        refresh()
+                    }
+                }, LinearLayout.LayoutParams(0, wrap(), 1f).apply { setMargins(dp(3), dp(3), dp(3), dp(3)) })
             }
-            .setNegativeButton("Cancelar", null)
-            .show()
+            box.addView(r)
+        }
+        dialog = android.app.AlertDialog.Builder(this).setView(android.widget.ScrollView(this).apply { addView(box) }).create()
+        dialog.show()
+    }
+
+    /** Abre una pantalla de Ajustes soltando la app fijada un momento (vuelve a fijarse sola al volver). */
+    private fun openSystemScreen(action: String) {
+        powerOffUntil = System.currentTimeMillis() + 120_000
+        runCatching { stopLockTask() }
+        runCatching { startActivity(Intent(action).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }
     }
 
     // ---------------------------------------------------------------- Sin dar de alta
