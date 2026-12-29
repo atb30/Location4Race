@@ -254,8 +254,9 @@ class MainActivity : Activity() {
         if (screen is Screen.Pair && next !is Screen.Pair) app.sensors.stopScan()
         if (screen is Screen.Messages && next !is Screen.Messages) { app.inbox.viewing = false; app.inbox.stopPlaying() }
         if (next is Screen.Messages) { app.inbox.viewing = true; app.inbox.markAllRead(); app.inbox.clearNotification() }
-        if (screen is Screen.ButtonTest && next !is Screen.ButtonTest) { probe.stop(); probe.onChange = null }
+        if (screen is Screen.ButtonTest && next !is Screen.ButtonTest) { probe.stop(); probe.onChange = null; gps.stop(); gps.onChange = null }
         app.alert.suppressed = next is Screen.ButtonTest
+        if (next is Screen.ButtonTest) { gps.start(); gps.onChange = { main.post { signature = ""; render() } } }
         if (next is Screen.ButtonTest) { probe.start(); probe.onChange = { main.post { signature = ""; render() } } }
         screen = next
         signature = ""
@@ -653,6 +654,7 @@ class MainActivity : Activity() {
 
     private val probe by lazy { ButtonProbe(applicationContext) }
     private val updater by lazy { Updater(applicationContext) }
+    private val gps by lazy { GpsProbe(applicationContext) }
 
     /** Mantener pulsado 3 s el título abre la prueba de botones. */
     @SuppressLint("ClickableViewAccessibility")
@@ -684,7 +686,7 @@ class MainActivity : Activity() {
     }
 
     private fun renderButtonTest() {
-        val sig = "buttons|${probe.entries.size}|${probe.entries.firstOrNull()}|${updater.state}|${updater.detail}|${Kiosk.isPinned(this)}|${Kiosk.isActive(this)}"
+        val sig = "buttons|${probe.entries.size}|${probe.entries.firstOrNull()}|${updater.state}|${updater.detail}|${Kiosk.isPinned(this)}|${Kiosk.isActive(this)}|${gps.used}|${gps.inView}|${gps.last?.time}"
         if (sig == signature) return
         signature = sig
         val root = column(padding = 12)
@@ -715,6 +717,25 @@ class MainActivity : Activity() {
             gravity = Gravity.CENTER; background = rounded(Color.WHITE, 12, stroke = LINE); minHeight = dp(42)
             setOnClickListener { probe.clear() }
         }, margins(top = 12))
+
+        // Estado del GPS: satélites, precisión y último punto.
+        val g = column(padding = 10).apply { background = rounded(Color.WHITE, 14, stroke = LINE) }
+        g.addView(text("GPS", 13f, INK, bold = true))
+        when {
+            !gps.hasPermission -> g.addView(text("Sin permiso de ubicación: actívalo en Ajustes → Aplicaciones → Location4Race → Permisos", 13f, RED, bold = true))
+            !gps.gpsOn -> g.addView(text("Ubicación desactivada en el reloj", 13f, RED, bold = true))
+            else -> {
+                g.addView(text("Satélites: ${gps.used} usados de ${gps.inView} vistos" + if (gps.inView > 0) " · señal máx. ${gps.bestSnr.toInt()} dB" else "", 13f, if (gps.used >= 4) GREEN else AMBER, bold = true))
+                val fix = gps.last
+                val age = fix?.let { (System.currentTimeMillis() - it.time) / 1000 }
+                g.addView(text(if (fix == null) "Sin posición todavía (al aire libre tarda 1-2 min la primera vez)"
+                    else "Última posición: hace ${age} s · precisión ±${fix.accuracy.toInt()} m", 13f, if (fix != null && age!! < 10) GREEN else MUTED))
+                if (gps.inView == 0) g.addView(text("No ve ningún satélite: sal al exterior, lejos de edificios", 12f, MUTED))
+            }
+        }
+        val sent = app.tracker.lastReportAt
+        g.addView(text("Envío al servidor: " + if (sent == null) "aún nada" else "hace ${(System.currentTimeMillis() - sent) / 1000} s", 13f, if (sent != null) GREEN else MUTED), margins(top = 4))
+        root.addView(g, margins(top = 12))
 
         // Actualizar la app desde GitHub (sin navegador).
         val upText = when (updater.state) {
