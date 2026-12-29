@@ -596,7 +596,12 @@ class MainActivity : Activity() {
         if (upText.isNotEmpty()) root.addView(text(upText, 13f, if (updater.state == Updater.State.ERROR) RED else INK, bold = true), margins(top = 4))
         root.addView(text("Buscar actualización", 14f, Color.WHITE, bold = true).apply {
             gravity = Gravity.CENTER; background = rounded(NAVY, 12); minHeight = dp(42)
-            setOnClickListener { updater.checkAndInstall() }
+            setOnClickListener {
+                // Con la app fijada (sin cable) Android no deja abrir su pantalla de instalar: se suelta
+                // un momento y se vuelve a fijar sola al volver a la app.
+                if (Kiosk.isPinned(this@MainActivity)) runCatching { stopLockTask() }
+                updater.checkAndInstall()
+            }
         }, margins(top = 6))
 
         // Sin cable: fijar la app con la función de Android «fijar pantalla».

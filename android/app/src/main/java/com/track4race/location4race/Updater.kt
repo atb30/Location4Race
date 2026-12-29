@@ -54,7 +54,7 @@ class Updater(private val context: Context) {
             try {
                 val info = JSONObject(fetchText("$BASE/version.json"))
                 latest = info.optInt("versionCode", 0)
-                if (latest <= current) { set(State.UP_TO_DATE); return@execute }
+                if (latest <= current) { set(State.UP_TO_DATE, "Versión $current"); return@execute }
                 // Sin el modo reloj del equipo, la búsqueda automática no interrumpe con la pantalla de instalar.
                 if (auto && !Kiosk.isOwner(context)) { set(State.IDLE, "Hay una versión nueva (${latest})"); return@execute }
                 set(State.DOWNLOADING)
