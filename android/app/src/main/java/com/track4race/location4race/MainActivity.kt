@@ -103,8 +103,20 @@ class MainActivity : Activity() {
         powerOffUntil = System.currentTimeMillis() + 60_000
         runCatching { stopLockTask() }
         if (PowerMenuService.open()) return
-        // Sin avisos flotantes aquí: Android no deja aceptar el permiso con algo encima de la pantalla.
-        runCatching { startActivity(Intent(android.provider.Settings.ACTION_ACCESSIBILITY_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }
+        // Sin el permiso de accesibilidad: la app queda suelta 1 minuto y se pide
+        // mantener pulsado el botón lateral, que ya abre el menú de apagar normal.
+        val root = column(padding = 16).apply { gravity = Gravity.CENTER; setBackgroundColor(NAVY) }
+        root.addView(text("⏻", 44f, Color.WHITE, bold = true).apply { gravity = Gravity.CENTER })
+        root.addView(text("Mantén pulsado ahora el botón lateral para apagar", 18f, Color.WHITE, bold = true).apply { gravity = Gravity.CENTER }, margins(top = 8))
+        root.addView(text("Tienes 1 minuto. Después la app se vuelve a fijar sola.", 13f, 0xCCFFFFFF.toInt()).apply { gravity = Gravity.CENTER }, margins(top = 6))
+        root.addView(text("Cancelar", 15f, NAVY, bold = true).apply {
+            gravity = Gravity.CENTER; background = rounded(Color.WHITE, 14); minHeight = dp(48)
+            setOnClickListener { powerOffUntil = 0L; Kiosk.apply(this@MainActivity); signature = ""; render() }
+        }, margins(top = 16))
+        signature = "power-off"
+        scroll.removeAllViews()
+        scroll.addView(root)
+        main.postDelayed({ if (signature == "power-off") { signature = ""; render() } }, 60_000)
     }
 
     /** Botón lateral mantenido: se suelta la app fijada para que Android muestre su menú de apagar. */
@@ -218,6 +230,7 @@ class MainActivity : Activity() {
     }
 
     private fun render() {
+        if (signature == "power-off" && System.currentTimeMillis() < powerOffUntil) return
         // Mientras se graba no se redibuja la pantalla (se perdería el dedo sobre el botón).
         if (voice.isRecording) { updateRecording(); return }
         if (screen is Screen.Messages && !app.inbox.viewing) { app.inbox.viewing = true; app.inbox.markAllRead() }
