@@ -36,6 +36,9 @@ import android.widget.Toast
 
 /** Las tres pantallas de la skin nueva: inicio, emparejar y en carrera. */
 class MainActivity : Activity() {
+    /** Sensores que se pueden añadir desde el reloj: la cadencia la dan los potenciómetros. */
+    private val editableKinds = listOf(Kind.HEART, Kind.POWER)
+
     private enum class Kind(val key: String, val title: String, val addTitle: String, val unit: String, val wakeUp: String) {
         HEART("heart", "Pulso", "Añadir pulso", "lpm", "Ponte la banda y humedece los electrodos"),
         POWER("power", "Potencia", "Añadir potencia", "W", "Pedalea o gira las bielas unas vueltas"),
@@ -321,17 +324,17 @@ class MainActivity : Activity() {
             "poweredOff", "unsupported" -> false
             else -> null
         }
-        val covered = Kind.values().count { slot(it).connected }
+        val covered = editableKinds.count { slot(it).connected }
         return listOf(
             (if (app.remote.isAuthorized == false) "Sin autorizar" else "Autorizado") to app.remote.isAuthorized,
             "GPS" to gps,
             "Bluetooth" to bt,
-            "Sensores $covered/3" to (if (covered > 0) true else null),
+            "Sensores $covered/${editableKinds.size}" to (if (covered > 0) true else null),
         )
     }
 
     private fun renderHome() {
-        val slots = Kind.values().map { slot(it) }
+        val slots = editableKinds.map { slot(it) }
         val list = checks()
         val sig = "home|${staffSignature()}|$slots|$list|${app.tracker.message}|${app.tracker.pendingCount}|${System.currentTimeMillis() < copiedUntil}"
         if (sig == signature) { updateLive(); return }
@@ -375,7 +378,7 @@ class MainActivity : Activity() {
         root.addView(card, margins(top = 12))
 
         root.addView(text("Mis sensores", 16f, INK, bold = true), margins(top = 14))
-        Kind.values().forEachIndexed { i, kind -> root.addView(slotView(kind, slots[i]), margins(top = 8)) }
+        editableKinds.forEachIndexed { i, kind -> root.addView(slotView(kind, slots[i]), margins(top = 8)) }
 
         // Iniciar
         val enabled = app.tracker.deviceId.isNotEmpty()
@@ -405,7 +408,8 @@ class MainActivity : Activity() {
             setPadding(dp(12), dp(10), dp(12), dp(10))
             background = if (slot.name == null) rounded(0xFFF8FAFD.toInt(), 16, stroke = 0xFF9FB0CC.toInt(), dashed = true)
                 else rounded(Color.WHITE, 16, stroke = LINE)
-            setOnClickListener { openPair(kind) }
+            // Añadir o quitar sensores en el reloj pide el código del equipo (desde Track4Race no).
+            setOnClickListener { askKioskPin { openPair(kind) } }
         }
         val texts = column()
         texts.addView(text(if (slot.name == null) "+  ${kind.addTitle}" else kind.title, 15f, if (slot.name == null) NAVY else INK, bold = true))
