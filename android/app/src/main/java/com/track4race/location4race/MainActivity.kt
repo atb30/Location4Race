@@ -234,10 +234,8 @@ class MainActivity : Activity() {
         if (System.currentTimeMillis() > powerOffUntil) Kiosk.apply(this)
         updater.onChange = { signature = ""; render() }
         updater.autoCheck(app.tracker.isTracking)
-        // GPS encendido desde que se abre la app, para que al empezar ya tenga satélites;
-        // y precarga AGPS al abrir (como mucho cada 2 h).
+        // GPS encendido desde que se abre la app, para que al empezar ya tenga satélites.
         gps.start()
-        if (System.currentTimeMillis() - gps.lastInjection > 2 * 3600_000L) gps.injectAssistance()
         main.post(refresher)
     }
 
@@ -741,13 +739,6 @@ class MainActivity : Activity() {
                 if (gps.inView == 0) g.addView(text("No ve ningún satélite: sal al exterior, lejos de edificios", 12f, MUTED))
             }
         }
-        g.addView(text("Precargar GPS (AGPS)", 14f, Color.WHITE, bold = true).apply {
-            gravity = Gravity.CENTER; background = rounded(NAVY, 12); minHeight = dp(40)
-            setOnClickListener {
-                val ok = gps.injectAssistance()
-                android.widget.Toast.makeText(this@MainActivity, if (ok) "Precarga pedida: espera 30 s al aire libre" else "Este reloj no admite la precarga", android.widget.Toast.LENGTH_SHORT).show()
-            }
-        }, margins(top = 6))
         val sent = app.tracker.lastReportAt
         g.addView(text("Envío al servidor: " + if (sent == null) "aún nada" else "hace ${(System.currentTimeMillis() - sent) / 1000} s", 13f, if (sent != null) GREEN else MUTED), margins(top = 4))
         root.addView(g, margins(top = 12))
