@@ -365,10 +365,24 @@ class MainActivity : Activity() {
         val done = list.count { it.second == true }
         val card = column(padding = 14).apply { background = rounded(NAVY, 18) }
         card.addView(text(if (done == list.size) "Listo para salir" else "Casi listo para salir", 18f, Color.WHITE, bold = true))
+        // La lista a un lado y el botón de iniciar en el hueco libre, dentro del mismo recuadro.
+        val inner = row()
+        val checksCol = column()
         list.forEach { (label, state) ->
             val mark = when (state) { true -> "✓"; false -> "!"; null -> "○" }
-            card.addView(text("$mark  $label", 14f, Color.WHITE).apply { setPadding(0, dp(4), 0, 0) })
+            checksCol.addView(text("$mark  $label", 14f, Color.WHITE).apply { setPadding(0, dp(4), 0, 0); maxLines = 1 })
         }
+        inner.addView(checksCol, LinearLayout.LayoutParams(wrap(), wrap()))
+        val enabled = app.tracker.deviceId.isNotEmpty()
+        val start = text("▶\nIniciar\nseguimiento", 14f, NAVY, bold = true).apply {
+            gravity = Gravity.CENTER
+            background = rounded(Color.WHITE, 14)
+            setPadding(dp(4), dp(4), dp(4), dp(4))
+            alpha = if (enabled) 1f else 0.5f
+            setOnClickListener { startPressed() }
+        }
+        inner.addView(start, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.MATCH_PARENT, 1f).apply { leftMargin = dp(12); topMargin = dp(4) })
+        card.addView(inner)
         if (app.remote.isAuthorized == false) {
             card.addView(text("Entrega el identificador al administrador para que lo autorice en Track4Race.", 12f, Color.WHITE).apply { setPadding(0, dp(6), 0, 0) })
         }
@@ -380,16 +394,7 @@ class MainActivity : Activity() {
         root.addView(text("Mis sensores", 16f, INK, bold = true), margins(top = 14))
         editableKinds.forEachIndexed { i, kind -> root.addView(slotView(kind, slots[i]), margins(top = 8)) }
 
-        // Iniciar
-        val enabled = app.tracker.deviceId.isNotEmpty()
-        val start = text("▶  Iniciar seguimiento", 17f, Color.WHITE, bold = true).apply {
-            gravity = Gravity.CENTER
-            background = rounded(NAVY, 16)
-            minHeight = dp(56)
-            alpha = if (enabled) 1f else 0.5f
-            setOnClickListener { startPressed() }
-        }
-        root.addView(start, margins(top = 16))
+        // Iniciar: ahora va dentro del recuadro azul de arriba.
         val status = if (app.tracker.pendingCount > 0) "${app.tracker.message} · ${app.tracker.pendingCount} por enviar"
             else if (app.tracker.message.startsWith("Listo") || app.tracker.message.startsWith("Seguimiento detenido")) "Posición cada 2 s · sigue con la pantalla apagada"
             else app.tracker.message
