@@ -607,31 +607,26 @@ class MainActivity : Activity() {
         raceClock = text("0:00:00", 20f, INK, bold = true)
         top.addView(raceClock)
         root.addView(top)
-        raceStaff = column()
-        root.addView(raceStaff, margins())
-        raceStaffSig = ""
-
-        val powerCard = column(padding = 14).apply { background = rounded(NAVY, 20) }
-        powerCard.addView(text("Potencia (W)", 13f, 0xFFC9D6EC.toInt(), bold = true))
-        racePower = text("—", 56f, Color.WHITE, bold = true)
-        powerCard.addView(racePower)
-        root.addView(powerCard, margins(top = 10))
-
-        // Botón rojo de ALERTA: mantenerlo pulsado 3 s avisa al equipo en Track for Race.
-        root.addView(alertHoldButton(), margins(top = 10))
-
+        // Potencia, pulso y cadencia en una sola fila (compacta).
         val tiles = row()
-        fun tile(label: String, color: Int): TextView {
-            val c = column(padding = 12).apply { background = rounded(Color.WHITE, 16, stroke = LINE) }
-            c.addView(text(label, 12f, color, bold = true))
-            val v = text("—", 34f, INK, bold = true)
+        fun tile(label: String, labelColor: Int, bg: Int, valueColor: Int, weight: Float, size: Float): TextView {
+            val c = column(padding = 6).apply {
+                gravity = Gravity.CENTER_HORIZONTAL
+                background = if (bg == Color.WHITE) rounded(bg, 12, stroke = LINE) else rounded(bg, 12)
+            }
+            c.addView(text(label, 10f, labelColor, bold = true).apply { gravity = Gravity.CENTER })
+            val v = text("—", size, valueColor, bold = true).apply { gravity = Gravity.CENTER; maxLines = 1 }
             c.addView(v)
-            tiles.addView(c, LinearLayout.LayoutParams(0, wrap(), 1f).apply { if (tiles.childCount > 0) leftMargin = dp(8) })
+            tiles.addView(c, LinearLayout.LayoutParams(0, wrap(), weight).apply { if (tiles.childCount > 0) leftMargin = dp(5) })
             return v
         }
-        raceHeart = tile("Pulso (lpm)", RED)
-        raceCadence = tile("Cadencia (rpm)", NAVY)
+        racePower = tile("W", 0xFFC9D6EC.toInt(), NAVY, Color.WHITE, 1.25f, 26f)
+        raceHeart = tile("lpm", RED, Color.WHITE, INK, 1f, 22f)
+        raceCadence = tile("rpm", NAVY, Color.WHITE, INK, 1f, 22f)
         root.addView(tiles, margins(top = 8))
+
+        // Botón rojo de ALERTA: mantenerlo pulsado 3 s avisa al equipo en Track for Race.
+        root.addView(alertHoldButton(), margins(top = 8))
 
         val status = column(padding = 12).apply { background = rounded(Color.WHITE, 16, stroke = LINE) }
         fun statusRow(label: String): TextView {
@@ -647,11 +642,16 @@ class MainActivity : Activity() {
         raceSensors = statusRow("Sensores")
         root.addView(status, margins(top = 8))
 
+        // Mensajes del staff debajo; para detener hay que bajar (así no se pulsa sin querer).
+        raceStaff = column()
+        root.addView(raceStaff, margins(top = 8))
+        raceStaffSig = ""
+
         root.addView(text("Tu equipo te ve en Track4Race. No hace falta tocar nada.", 12f, NAVY).apply {
             background = rounded(NAVY_SOFT, 12); setPadding(dp(10), dp(8), dp(10), dp(8))
         }, margins(top = 8))
 
-        root.addView(HoldToStop(this) { app.stopTracking(); show(Screen.Home) }, LinearLayout.LayoutParams(match(), dp(56)).apply { topMargin = dp(12) })
+        root.addView(HoldToStop(this) { app.stopTracking(); show(Screen.Home) }, LinearLayout.LayoutParams(match(), dp(56)).apply { topMargin = dp(48) })
         scroll.removeAllViews()
         scroll.addView(root)
     }
